@@ -108,7 +108,9 @@ class LunarService {
 
   static bool isValidGanzhi(String s) {
     if (s.length != 2) return false;
-    return tianGan.contains(s[0]) && diZhi.contains(s[1]);
+    final stem = tianGan.indexOf(s[0]);
+    final branch = diZhi.indexOf(s[1]);
+    return stem >= 0 && branch >= 0 && stem % 2 == branch % 2;
   }
 
   /// 한글/한자 혼용 간지 입력을 표준 干支(한자 2자)로 정규화.

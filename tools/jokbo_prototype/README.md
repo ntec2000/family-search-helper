@@ -60,6 +60,10 @@ python tools/jokbo_prototype/parser_engine.py --engine rapidocr
 
 **다른 판독기의 원문 불러오기**에서 UTF-8 TXT를 선택하거나 텍스트를 붙여 넣습니다. NDL古典籍OCR-Lite 등에서 내보낸 텍스트에도 같은 인물 후보 파서를 사용할 수 있습니다. 한 인물의 머리글이 한 줄의 처음에 있어야 하며, 여백·줄 순서를 먼저 확인해야 합니다.
 
+별도로 실행한 NDL古典籍OCR-Lite의 한 페이지 JSON도 가져올 수 있습니다. 각 줄은 독립적으로 분석하며, 여백의 세대 표제를 다른 인물에 자동 연결하지 않습니다. 유효한 줄 좌표와 원문은 후보에 남지만, 선택한 이미지가 같은 원본인지는 사용자가 확인해야 합니다. NDL OCR 실행 자체는 이 도구에 포함되지 않습니다.
+
+JSON을 가져온 뒤 원본 이미지의 한 세대 구획을 픽셀 좌표 `왼쪽, 위, 오른쪽, 아래`로 지정하면 구획 내 줄의 우종서 순서를 제안합니다. 경계에 걸린 줄과 좌표가 없는 줄은 별도로 안내하며, 순서는 사람이 확인해야 합니다. 원문이나 인물 후보를 자동으로 바꾸지 않습니다. 좌표는 NDL이 처리한 이미지의 좌표입니다.
+
 ### 공개 기술과 적용 범위
 
 - RapidOCR 3.10.0, PP-OCRv5 Mobile 검출과 PP-OCRv6 Small 인식 조합을 사용합니다. [공식 릴리스](https://github.com/RapidAI/RapidOCR/releases/tag/v3.10.0), [모델 라이선스](https://rapidai.github.io/RapidOCRDocs/main/en/model_licenses/)
@@ -69,3 +73,13 @@ python tools/jokbo_prototype/parser_engine.py --engine rapidocr
 - 족보 표식 검토 자료와 가족·출처 관리 참고 자료는 [FamilySearch](https://www.familysearch.org/ko/korea/training), [Gramps](https://gramps-project.org/wiki/index.php?title=Features)입니다. 해당 앱의 소스를 복사하지 않았습니다.
 
 같은 프로세스에서 최근 네 번의 동일 이미지 판독은 메모리 캐시를 재사용합니다. 원문 텍스트를 재분석할 때는 OCR 엔진을 다시 호출하지 않습니다. 캐시는 서버 종료 시 지워집니다.
+
+## 페이지 인계용 검토 데이터 (개발자 API)
+
+`parse_review_handoff(raw, surname, next_page, corrections)`는 기존 명시적 인물 후보 파서를 호출하고, OCR 원문과 다음 페이지 표기, 미확정 후보 및 이름 교정 제안을 반환합니다. 기본 교정 사전은 비어 있으며, 입력된 이름 필드가 사전 키와 정확히 같은 경우에만 별도 `correction_candidates`를 만듭니다. 원문과 인물 이름을 변경하거나 제안을 자동 승인하지 않습니다. 인물 관계, 세대 연속성, 다음 페이지의 동일 인물 여부는 자동 추정하지 않습니다.
+
+로컬 `/parse` JSON 요청에 `next_page` 문자열과 선택적인 `corrections` 객체를 전달해도 같은 검토 데이터를 받을 수 있습니다. `next_page`를 빼면 기존 응답을 유지합니다. 반환된 JSON은 자동 저장·복원되지 않으며, 기존 UI나 Flutter Android 앱에 인계·교정 화면을 추가한 기능은 아닙니다. 파일로 저장하거나 불러와 이어서 작업하는 화면과 사용자 승인 절차는 별도 구현이 필요합니다. 원본 이미지와 검토 중인 개인정보를 안전하게 보관하세요.
+
+## 원본 좌표를 가진 검토 후보 (개발자 API)
+
+로컬 `/review-queue`에 `records` 배열을 전달하면 자료 식별자 `source_id`, 원본 좌표 `box` ([왼쪽, 위, 오른쪽, 아래]), 엔진별 `readings` (각 `engine`, `text`)를 보존하며 검토 순서를 반환합니다. 판독 없음과 엔진 간 불일치를 우선하며, 한 엔진만 읽었거나 여러 엔진의 결과가 같아도 검토가 필요합니다. 엔진 점수를 실제 정확도처럼 해석하거나 결과의 10%만 임의로 선택하지 않습니다. 호출 측에서 실제 원본 좌표와 엔진 결과를 만들어 전달해야 하며, 현재 OCR 엔진·화면에는 이 큐가 자동 연결되어 있지 않습니다. 좌표가 실제 이미지 크기 안에 있는지는 호출 측이 확인해야 합니다.

@@ -102,8 +102,13 @@ void main() {
           child: child!), home: const HomeScreen())));
       await tester.runAsync(() => service.listPersons());
       await tester.pumpAndSettle();
+      expect(find.text('기록 추출 시작'), findsOneWidget);
+      await tester.scrollUntilVisible(
+          find.text('등록된 인물 0명'), 200,
+          scrollable: find.byType(Scrollable).first);
       expect(find.text('등록된 인물 0명'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     }
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -56,7 +56,7 @@ List<GenealogyOcrRow> genealogyOcrRows(Uint8List bytes) {
           interpolation: img.Interpolation.linear);
     }
     regions.add((
-      body: Uint8List.fromList(img.encodeJpg(crop, quality: 96)),
+      body: Uint8List.fromList(img.encodePng(crop)),
       generationMargin: frame == null ? null : _generationMargin(image, frame, top, height),
     ));
   }

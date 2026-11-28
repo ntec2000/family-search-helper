@@ -54,6 +54,10 @@ def parse_candidates(raw, surname=""):
     candidates = []
     for original in raw.lstrip("\ufeff").splitlines():
         line = original.strip()
+        # Several adjacent margin labels cannot identify this person's row.
+        if len(re.findall(r"[〇零一二三四五六七八九十百0-9]+\s*[世세]", line)) > 1:
+            generation = ""
+            continue
         gen = GENERATION.match(line)
         if gen:
             generation = generation_number(gen[1])
@@ -69,12 +73,21 @@ def parse_candidates(raw, surname=""):
             rest = rest[ordinal.end():]
         if not rest or NOTE_START.match(rest):
             continue
+        # A detached ordinal or a broken-up date is not a reliable name.
+        if re.fullmatch(r"[一二三四五六七八九十]+", rest):
+            continue
+        if re.match(r"^[甲乙丙丁戊己庚辛壬癸]\s*[子丑寅卯辰巳午未申酉戌亥]\s*(?:年\s*)?[生卒]", rest):
+            continue
         name_match = NAME.match(rest)
         if not name_match:
             continue
         name = name_match["name"]
+        # Overlapping person markers and ordinals are not a personal name.
+        if re.match(r"^[一二三四五六七八九十]+[子女男]", name):
+            continue
         daughter = marker == "女"
-        tail = rest[name_match.end():].split("配", 1)[0].strip()
+        full_tail = rest[name_match.end():].strip()
+        tail = full_tail.split("配", 1)[0].strip()
         is_han = re.fullmatch(HAN + "+", name) is not None
         candidates.append({
             "generation": generation,
@@ -85,11 +98,37 @@ def parse_candidates(raw, surname=""):
             "relation": "딸 후보" if daughter else "아들 후보" if marker in ("子", "男") else "인물 후보",
             "birth_death": "" if daughter else " · ".join(DATE.findall(tail)),
             "details": ("사위 후보 원문 · " + original_rest) if daughter else
-                (("순서 표기 원문 · " + ordinal[1] + (" · " + tail if tail else ""))
-                 if ordinal else tail),
+                (("순서 표기 원문 · " + ordinal[1] + (" · " + full_tail if full_tail else ""))
+                 if ordinal else full_tail),
             "verified": False,
         })
     return candidates
+
+
+def parse_review_handoff(raw, surname, next_page, corrections=None):
+    """Prepare a local review packet; no corrections or relationships are applied."""
+    if not isinstance(raw, str) or not isinstance(surname, str):
+        raise ValueError("원문과 성씨는 문자열이어야 합니다.")
+    if not isinstance(next_page, str) or not next_page.strip():
+        raise ValueError("다음 페이지를 직접 지정하세요.")
+    if corrections is None:
+        corrections = {}
+    if (not isinstance(corrections, dict) or
+            any(not isinstance(k, str) or not k.strip() or
+                not isinstance(v, str) or not v.strip()
+                for k, v in corrections.items())):
+        raise ValueError("교정 후보 사전은 비어 있지 않은 문자열 쌍이어야 합니다.")
+    people = parse_candidates(raw, surname)
+    proposals = []
+    for index, person in enumerate(people):
+        for field in ("name_hanja", "name_korean"):
+            original = person[field]
+            if original and original in corrections and corrections[original] != original:
+                proposals.append({"person_index": index, "field": field,
+                                  "original": original, "suggestion": corrections[original],
+                                  "needs_review": True})
+    return {"status": "review_required", "next_page": next_page.strip(),
+            "raw": raw, "candidates": people, "correction_candidates": proposals}
 
 
 def order_rotated_lines(boxes, texts):
@@ -224,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = {"/api/ocr": "/ocr", "/api/ocr/glyph": "/ocr/glyph"}.get(self.path, self.path)
-        if route not in ("/ocr", "/ocr/glyph", "/parse"):
+        if route not in ("/ocr", "/ocr/glyph", "/parse", "/parse-ndl", "/review-queue"):
             self.send_error(404)
             return
         if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("Origin") != ORIGIN:
@@ -236,15 +275,37 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("12 MiB 이하 이미지를 선택하세요.")
             self.connection.settimeout(10)
             image = self.rfile.read(size)
-            if route == "/parse":
+            if route in ("/parse", "/parse-ndl", "/review-queue"):
                 try:
                     data = json.loads(image.decode("utf-8-sig"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as error:
                     raise ValueError("원문 요청을 읽지 못했습니다.") from error
+                if route == "/parse-ndl":
+                    if not isinstance(data, dict) or not isinstance(data.get("surname", ""), str):
+                        raise ValueError("성씨와 NDL 결과를 확인하세요.")
+                    try:
+                        from .ndl_adapter import parse_ndl_document
+                    except ImportError:
+                        from ndl_adapter import parse_ndl_document
+                    self.send_json(200, parse_ndl_document(data.get("document"), data.get("surname", ""), data.get("region")))
+                    return
+                if route == "/review-queue":
+                    if not isinstance(data, dict):
+                        raise ValueError("검토 요청은 객체여야 합니다.")
+                    try:
+                        from .review_queue import build_review_queue
+                    except ImportError:
+                        from review_queue import build_review_queue
+                    self.send_json(200, {"queue": build_review_queue(data.get("records"))})
+                    return
                 if not isinstance(data, dict) or not isinstance(data.get("raw"), str) or not isinstance(data.get("surname", ""), str):
                     raise ValueError("원문과 성씨를 문자열로 입력하세요.")
                 raw = data["raw"]
-                self.send_json(200, {"raw": raw, "candidates": parse_candidates(raw, data.get("surname", ""))})
+                if "next_page" in data:
+                    self.send_json(200, parse_review_handoff(raw, data.get("surname", ""),
+                                                            data["next_page"], data.get("corrections")))
+                else:
+                    self.send_json(200, {"raw": raw, "candidates": parse_candidates(raw, data.get("surname", ""))})
             elif route == "/ocr/glyph":
                 if not image.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
                     raise ValueError("한 글자 영역을 다시 선택하세요.")

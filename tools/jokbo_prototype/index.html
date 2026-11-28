@@ -73,6 +73,15 @@ details{margin:1rem 0;border-top:1px solid #35405a}
     <p>NDL 고문서 OCR 등에서 저장한 UTF-8 텍스트를 불러오거나 붙여 넣으세요. 한 줄에 한 인물 머리글을 유지하세요.</p>
     <label for="text-file">텍스트 파일</label>
     <input id="text-file" type="file" accept=".txt,text/plain">
+    <label for="ndl-file">NDL OCR 결과 JSON</label>
+    <input id="ndl-file" type="file" accept=".json,application/json">
+    <p>NDL 결과는 별도로 실행한 판독기의 JSON입니다. 원본과 같은 이미지인지 직접 확인하세요.</p>
+    <label for="ndl-region">서순을 살펴볼 원본 영역 (왼쪽, 위, 오른쪽, 아래 픽셀)</label>
+    <input id="ndl-region" placeholder="예: 0, 0, 400, 500">
+    <button id="ndl-order" type="button" disabled>영역 서순 제안</button>
+    <p>한 세대 구획을 지정하세요. 경계에 걸친 줄은 제외하여 별도 안내합니다. 서순은 확인 전 후보입니다.</p>
+    <label for="ndl-order-result">서순 제안</label>
+    <textarea id="ndl-order-result" rows="5" readonly></textarea>
     <label for="text-draft">추출 원문</label>
     <textarea id="text-draft" rows="6"></textarea>
     <button id="parse-text">인물 후보 추출</button>
@@ -401,6 +410,56 @@ get('text-file').onchange = async event => {
     status('원문을 불러왔습니다. 확인 후 인물 후보 추출을 누르세요.');
   } catch (error) { status('원문 불러오기 실패 · ' + error.message); }
   finally { input.value = ''; }
+};
+let ndlDocument = null;
+get('ndl-file').onchange = async event => {
+  const input = event.target;
+  const file = input.files[0];
+  if (!file) return;
+  if (get('image').disabled) { status('OCR 처리가 끝난 뒤 원문을 추가하세요.'); input.value = ''; return; }
+  input.disabled = true;
+  try {
+    if (file.size > 12 * 1024 * 1024) throw new Error('12 MiB 이하 JSON을 선택하세요.');
+    const document = JSON.parse(await file.text());
+    const response = await fetch('/parse-ndl', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({document, surname:get('surname').value.trim()})
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    ndlDocument = document;
+    get('ndl-order').disabled = false;
+    get('ndl-order-result').value = '';
+    const id = crypto.randomUUID();
+    transcripts.push({id, name:file.name, raw:result.raw});
+    people.push(...result.candidates.map(candidate => newPerson({...candidate, sourceId:id})));
+    render();
+    get('source').value = id;
+    showTranscript();
+    status('NDL 후보 ' + result.candidates.length + '건을 추가했습니다. 원본과 세대를 확인하세요.');
+  } catch (error) { status('NDL 불러오기 실패 · ' + error.message); }
+  finally { input.disabled = false; input.value = ''; }
+};
+get('ndl-order').onclick = async () => {
+  const values = get('ndl-region').value.split(',').map(value => value.trim());
+  if (values.length !== 4 || values.some(value => !/^\d+$/.test(value))) {
+    status('원본 영역의 정수 좌표 네 개를 쉼표로 구분해 입력하세요.'); return;
+  }
+  const button = get('ndl-order');
+  button.disabled = true;
+  try {
+    const response = await fetch('/parse-ndl', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({document:ndlDocument, region:values.map(Number)})
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    const proposal = result.reading_order_proposal;
+    get('ndl-order-result').value = proposal.lines.map(line => line.text).join('\n');
+    status('서순 후보 ' + proposal.lines.length + '줄. 경계에 걸린 줄 ' + proposal.crossing_lines.length +
+      '건, 좌표 없는 줄 ' + proposal.missing_box_lines.length + '건은 별도 확인하세요.');
+  } catch (error) { status('서순 제안 실패 · ' + error.message); }
+  finally { button.disabled = false; }
 };
 get('parse-text').onclick = async () => {
   const button = get('parse-text');

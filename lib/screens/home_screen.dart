@@ -1,5 +1,6 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,8 +25,9 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   // v2.6 — 네이티브 완전 종료용 채널 (MainActivity 와 일치)
-  static const _appChannel =
-      MethodChannel('com.peterchoi.familysearchhelper/app');
+  static const _appChannel = MethodChannel(
+    'com.peterchoi.familysearchhelper/app',
+  );
   List<Person> _persons = [];
   String _search = '';
   final _searchCtrl = TextEditingController();
@@ -60,15 +62,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('초기 화면으로 새로고침'),
-        content: const Text(
-            '등록된 인물 정보를 모두 삭제하고 처음 상태로 되돌립니다.\n계속하시겠습니까?'),
+        content: const Text('등록된 인물 정보를 모두 삭제하고 처음 상태로 되돌립니다.\n계속하시겠습니까?'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('취소'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('모두 지우고 새로고침')),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('모두 지우고 새로고침'),
+          ),
         ],
       ),
     );
@@ -100,8 +103,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!mounted) return;
     await Navigator.push(
       context,
-      MaterialPageRoute(
-          builder: (_) => PersonCardScreen(personId: person.id)),
+      MaterialPageRoute(builder: (_) => PersonCardScreen(personId: person.id)),
     );
     _reload();
   }
@@ -113,9 +115,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _startCompose() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => const CaptureScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const CaptureScreen()),
     );
     _reload();
   }
@@ -123,13 +123,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// #2 — 앱 종료: 화면만 사라지는 것이 아니라 프로세스를 완전히 종료한다.
   Future<void> _confirmExit() async {
     if (kIsWeb) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('저장 후 브라우저 탭을 닫으세요.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('저장 후 브라우저 탭을 닫으세요.')));
       return;
     }
     if (defaultTargetPlatform == TargetPlatform.iOS) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('기록을 저장한 뒤 홈 화면으로 이동하세요.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('기록을 저장한 뒤 홈 화면으로 이동하세요.')));
       return;
     }
     final ok = await showDialog<bool>(
@@ -139,11 +141,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         content: const Text('가족역사 기록 도우미를 종료하시겠습니까?'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('취소'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('종료')),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('종료'),
+          ),
         ],
       ),
     );
@@ -172,18 +176,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _openMenu(String route) {
     Widget? page;
     switch (route) {
-      case 'tree': page = const FamilyTreeScreen(); break;
-      case 'lunar': page = const LunarConverterScreen(); break;
-      case 'hanja': page = const HanjaToolsScreen(); break;
-      case 'export': page = const ExportScreen(); break;
-      case 'familysearch': page = const FamilySearchLoginScreen(); break;
-      case 'settings': page = const SettingsScreen(); break;
-      case 'share': _shareApp(); return;
-      case 'exit': _confirmExit(); return;
+      case 'tree':
+        page = const FamilyTreeScreen();
+        break;
+      case 'lunar':
+        page = const LunarConverterScreen();
+        break;
+      case 'hanja':
+        page = const HanjaToolsScreen();
+        break;
+      case 'export':
+        page = const ExportScreen();
+        break;
+      case 'familysearch':
+        page = const FamilySearchLoginScreen();
+        break;
+      case 'settings':
+        page = const SettingsScreen();
+        break;
+      case 'share':
+        _shareApp();
+        return;
+      case 'exit':
+        _confirmExit();
+        return;
+      case 'clear':
+        _refresh();
+        return;
     }
     if (page != null) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => page!))
-          .then((_) => _reload());
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => page!),
+      ).then((_) => _reload());
     }
   }
 
@@ -198,81 +223,243 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             tooltip: '인물 추가',
             onPressed: _addPerson,
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: '새로고침',
-            onPressed: _refresh,
-          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             onSelected: _openMenu,
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'tree', child: Row(children: [Icon(Icons.account_tree, color: HanjiColors.muk), SizedBox(width: 12), Text('가계도')])),
-              PopupMenuItem(value: 'hanja', child: Row(children: [Icon(Icons.translate, color: HanjiColors.muk), SizedBox(width: 12), Text('한자 도구')])),
-              PopupMenuItem(value: 'lunar', child: Row(children: [Icon(Icons.calendar_month, color: HanjiColors.muk), SizedBox(width: 12), Text('만세력')])),
-              PopupMenuItem(value: 'export', child: Row(children: [Icon(Icons.ios_share, color: HanjiColors.muk), SizedBox(width: 12), Text('내보내기')])),
-              PopupMenuItem(value: 'share', child: Row(children: [Icon(Icons.share, color: HanjiColors.muk), SizedBox(width: 12), Text('앱 공유')])),
+              PopupMenuItem(
+                value: 'tree',
+                child: Row(
+                  children: [
+                    Icon(Icons.account_tree, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('가계도'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'hanja',
+                child: Row(
+                  children: [
+                    Icon(Icons.translate, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('한자 도구'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'lunar',
+                child: Row(
+                  children: [
+                    Icon(Icons.calendar_month, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('만세력'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'export',
+                child: Row(
+                  children: [
+                    Icon(Icons.ios_share, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('내보내기'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'share',
+                child: Row(
+                  children: [
+                    Icon(Icons.share, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('앱 공유'),
+                  ],
+                ),
+              ),
               PopupMenuDivider(),
-              PopupMenuItem(value: 'familysearch', child: Row(children: [Icon(Icons.church_outlined, color: HanjiColors.ju), SizedBox(width: 12), Text('FamilySearch 연동')])),
-              PopupMenuItem(value: 'settings', child: Row(children: [Icon(Icons.settings_outlined, color: HanjiColors.muk), SizedBox(width: 12), Text('설정')])),
+              PopupMenuItem(value: 'clear', child: Row(children: [Icon(Icons.delete_outline, color: HanjiColors.ju), SizedBox(width: 12), Text('모든 기록 삭제')])),
+              PopupMenuItem(
+                value: 'familysearch',
+                child: Row(
+                  children: [
+                    Icon(Icons.church_outlined, color: HanjiColors.ju),
+                    SizedBox(width: 12),
+                    Text('FamilySearch 연동'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Icon(Icons.settings_outlined, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('설정'),
+                  ],
+                ),
+              ),
               PopupMenuDivider(),
-              PopupMenuItem(value: 'exit', child: Row(children: [Icon(Icons.exit_to_app, color: HanjiColors.ju), SizedBox(width: 12), Text('앱 종료')])),
+              PopupMenuItem(
+                value: 'exit',
+                child: Row(
+                  children: [
+                    Icon(Icons.exit_to_app, color: HanjiColors.ju),
+                    SizedBox(width: 12),
+                    Text('앱 종료'),
+                  ],
+                ),
+              ),
             ],
           ),
         ],
       ),
-      body: SafeArea(child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              controller: _searchCtrl,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: '이름(한글/한자)으로 검색',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.arrow_forward),
-                  tooltip: '검색',
-                  onPressed: _runSearch,
-                ),
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-              onSubmitted: (_) => _runSearch(),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+          children: [
+            _WelcomePanel(onStart: _startCompose),
+            const SizedBox(height: 24),
+            Text(
+              '자주 쓰는 도구',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
             ),
-          ),
-          _Banner(count: _persons.length),
-          Expanded(
-            child: _persons.isEmpty
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _openMenu('tree'),
+                  icon: const Icon(Icons.account_tree_outlined),
+                  label: const Text('가계도'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openMenu('hanja'),
+                  icon: const Icon(Icons.translate),
+                  label: const Text('한자 도구'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openMenu('lunar'),
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: const Text('만세력'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 28),
+            Text(
+              '나의 가족 기록',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '저장한 인물을 찾아 내용을 확인하세요.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
+              child: TextField(
+                controller: _searchCtrl,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: '이름(한글/한자)으로 검색',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.arrow_forward),
+                    tooltip: '검색',
+                    onPressed: _runSearch,
+                  ),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onSubmitted: (_) => _runSearch(),
+              ),
+            ),
+            _Banner(count: _persons.length),
+            const SizedBox(height: 12),
+            _persons.isEmpty
                 ? const _EmptyState()
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
                     itemCount: _persons.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (_, i) => _PersonTile(
                       person: _persons[i],
                       onTap: () async {
                         await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) =>
-                                    PersonCardScreen(personId: _persons[i].id)));
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                PersonCardScreen(personId: _persons[i].id),
+                          ),
+                        );
                         _reload();
                       },
                     ),
                   ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WelcomePanel extends StatelessWidget {
+  final VoidCallback onStart;
+  const _WelcomePanel({required this.onStart});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: HanjiColors.muk,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.auto_stories_outlined,
+            color: HanjiColors.hanji,
+            size: 30,
+          ),
+          const SizedBox(height: 18),
+          Text(
+            '가족의 이야기를\n한 장씩 이어갑니다',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: HanjiColors.hanji,
+              fontWeight: FontWeight.w700,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '족보 사진이나 PDF에서 기록을 찾고, 원문과 가족관계를 차근차근 확인하세요.',
+            style: TextStyle(
+              color: HanjiColors.hanji,
+              fontSize: 15,
+              height: 1.6,
+            ),
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: onStart,
+            style: FilledButton.styleFrom(
+              backgroundColor: HanjiColors.hanjiLight,
+              foregroundColor: HanjiColors.muk,
+            ),
+            icon: const Icon(Icons.document_scanner_outlined),
+            label: const Text('기록 추출 시작'),
           ),
         ],
-      )),
-      // v2.7 — 이미지 입력 전에는 [갤러리/촬영]을 노출하지 않고,
-      //        [족보작성] 하나만 보여준다. 누르면 성씨 입력 → 한자 선택 →
-      //        이미지 입력 화면으로 진행한다.
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'compose',
-        onPressed: _startCompose,
-        icon: const Icon(Icons.menu_book),
-        label: const Text('기록 추출'),
       ),
     );
   }
@@ -284,21 +471,33 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: HanjiColors.hanjiLight,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: HanjiColors.hanjiDark, width: 1),
       ),
-      child: Wrap(alignment: WrapAlignment.spaceBetween,
-        spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-        Text('등록된 인물 $count명',
-            style: const TextStyle(color: HanjiColors.muk, fontSize: 14)),
-        const Text('원문 대조 · 가족관계 검토',
-            style: TextStyle(color: HanjiColors.mukSoft, fontSize: 12, letterSpacing: 1)),
-      ]),
+          Text(
+            '등록된 인물 $count명',
+            style: const TextStyle(color: HanjiColors.muk, fontSize: 14),
+          ),
+          const Text(
+            '원문 대조 · 가족관계 검토',
+            style: TextStyle(
+              color: HanjiColors.mukSoft,
+              fontSize: 12,
+              letterSpacing: 1,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -308,21 +507,34 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Center(
-      child: SingleChildScrollView(child: Padding(
-        padding: EdgeInsets.all(32),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.menu_book_outlined, size: 80, color: HanjiColors.mukSoft),
+            Icon(
+              Icons.menu_book_outlined,
+              size: 48,
+              color: HanjiColors.mukSoft,
+            ),
             SizedBox(height: 16),
-            Text('가족의 기록을 정리하세요', style: TextStyle(fontSize: 24, color: HanjiColors.muk, fontWeight: FontWeight.w700)),
+            Text(
+              '아직 저장된 인물이 없습니다',
+              style: TextStyle(
+                fontSize: 18,
+                color: HanjiColors.muk,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             SizedBox(height: 8),
-            Text('족보 이미지·PDF를 선택하거나 카메라로 촬영하세요.\n분석 → 내용 수정 → 가족관계 검토 → 최종 저장\n원문과 대조한 인물만 저장합니다.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: HanjiColors.mukSoft, height: 1.6)),
+            Text(
+              '위의 기록 추출 버튼으로 족보를 불러오거나, 상단에서 인물을 직접 추가하세요.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: HanjiColors.mukSoft, height: 1.6),
+            ),
           ],
         ),
-      )),
+      ),
     );
   }
 }
@@ -338,19 +550,30 @@ class _PersonTile extends StatelessWidget {
       child: ListTile(
         onTap: onTap,
         leading: CircleAvatar(
-          backgroundColor:
-              person.gender == 'M' ? HanjiColors.muk : HanjiColors.ju,
+          backgroundColor: person.gender == 'M'
+              ? HanjiColors.muk
+              : HanjiColors.ju,
           foregroundColor: HanjiColors.hanji,
-          child: Text(person.nameHanja.isNotEmpty ? person.nameHanja[0] : '?',
-              style: const TextStyle(fontSize: 18)),
+          child: Text(
+            person.nameHanja.isNotEmpty ? person.nameHanja[0] : '?',
+            style: const TextStyle(fontSize: 18),
+          ),
         ),
-        title: Row(children: [
-          Flexible(child: Text(person.displayName,
-              style: const TextStyle(fontWeight: FontWeight.bold))),
-          const SizedBox(width: 8),
-          Text(person.nameHanja,
-              style: const TextStyle(color: HanjiColors.mukSoft)),
-        ]),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                person.displayName,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              person.nameHanja,
+              style: const TextStyle(color: HanjiColors.mukSoft),
+            ),
+          ],
+        ),
         subtitle: Text(
           [
             if (person.birthDateLunar != null) '生 ${person.birthDateLunar}',

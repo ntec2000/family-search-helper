@@ -113,7 +113,16 @@ void main() {
 
     test('干支 유효성', () {
       expect(LunarService.isValidGanzhi('乙卯'), true);
+      expect(LunarService.isValidGanzhi('甲丑'), false);
+      expect(LunarService.isValidGanzhi('癸亥'), true);
       expect(LunarService.isValidGanzhi('XY'), false);
+      for (var stem = 0; stem < LunarService.tianGan.length; stem++) {
+        for (var branch = 0; branch < LunarService.diZhi.length; branch++) {
+          final text = '${LunarService.tianGan[stem]}${LunarService.diZhi[branch]}';
+          expect(LunarService.isValidGanzhi(text),
+              LunarService.normalizeGanzhi(text) != null, reason: text);
+        }
+      }
     });
   });
 

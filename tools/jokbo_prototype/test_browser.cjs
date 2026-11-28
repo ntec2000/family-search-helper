@@ -29,6 +29,27 @@ const {spawn}=require('child_process'),fs=require('fs'),assert=require('assert/s
   await page.locator('#read-glyph').click();
   await page.waitForFunction(()=>document.querySelector('#glyph-result').value==='核');
   await page.locator('summary').filter({hasText:'다른 판독기'}).click();
+  const ndl={imginfo:{img_width:400,img_height:500},contents:[[
+    {text:'二十世',boundingBox:[[300,10],[300,80],[320,10],[320,80]]},
+    {text:'子甲',boundingBox:[[200,20],[200,80],[220,20],[220,80]]}]]};
+  await page.locator('#ndl-file').setInputFiles({name:'ndl.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ndl))});
+  await page.waitForFunction(()=>document.querySelector('#rows').rows.length===1);
+  assert.equal(await page.locator('#rows tr').nth(0).locator('input').nth(1).inputValue(),'甲');
+  assert.equal(await page.locator('#rows tr').nth(0).locator('input').nth(0).inputValue(),'');
+  await page.locator('#ndl-region').fill('0, 0, 400, 500');
+  await page.locator('#ndl-order').click();
+  await page.waitForFunction(()=>document.querySelector('#ndl-order-result').value.includes('子甲'));
+  assert.equal(await page.locator('#ndl-order-result').inputValue(),'二十世\n子甲');
+  await page.locator('#save').click();
+  await page.reload();
+  await page.locator('#image').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  assert.equal(await page.locator('#rows tr').nth(0).locator('input').nth(1).inputValue(),'甲');
+  assert.equal(await page.locator('#rows tr').nth(0).locator('input').nth(0).inputValue(),'');
+  await page.locator('summary').filter({hasText:'다른 판독기'}).click();
+  await page.locator('#ndl-file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('{')});
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('NDL 불러오기 실패'));
+  assert.equal(await page.locator('#rows tr').count(),1);
+  await page.locator('#rows tr').nth(0).getByRole('button',{name:'삭제',exact:true}).click();
   await page.locator('#surname').fill('이');
   await page.locator('#text-draft').fill('二十一世\n子格字君平 壬辰生\n女權龜壽');
   await page.locator('#parse-text').click();

@@ -20,7 +20,7 @@ void main() {
     expect(rows, hasLength(2));
     // 기존 본문 범위 x=26..300을 유지해야 확대 배율이 바뀌지 않는다.
     // 이 이미지의 테두리는 x=294에 있어 본문과 여백의 경계가 서로 다르다.
-    final body = img.decodeJpg(rows.first.body)!;
+    final body = img.decodePng(rows.first.body)!;
     expect(body.width, 1800);
     expect(body.height, 759);
     final first = img.decodePng(rows.first.generationMargin!)!;
@@ -274,7 +274,7 @@ void main() {
     final before = Uint8List.fromList(bytes);
     final regions = genealogyOcrRegions(bytes);
     expect(regions, hasLength(3));
-    expect(img.decodeJpg(regions.first)!.width, 1800);
+    expect(img.decodePng(regions.first)!.width, 1800);
     expect(bytes, before);
   });
 
@@ -312,7 +312,7 @@ void main() {
     img.fillRect(image, x1: 160, y1: 145, x2: 190, y2: 148,
         color: img.ColorRgb8(0, 0, 0));
     final regions = genealogyOcrRegions(Uint8List.fromList(img.encodePng(image)));
-    final second = img.decodeJpg(regions[1])!;
+    final second = img.decodePng(regions[1])!;
     expect(img.getLuminance(second.getPixel(950, 30)), lessThan(100));
   });
 

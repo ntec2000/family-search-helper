@@ -143,7 +143,7 @@ class OcrService {
         }
       }
       if (JokboParser.parseRegions(entries).isEmpty) {
-        final wholeRow = (await recognize(await storeImageBytes(row.body),
+        final wholeRow = (await recognize(await storeImageBytes(row.body, extension: 'png'),
             singleColumn: wholePage == null)).text;
         // Keep readable column evidence when neither path finds a person.
         if (entries.isEmpty || JokboParser.parseRegions([wholeRow]).isNotEmpty) {

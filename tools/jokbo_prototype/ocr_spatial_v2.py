@@ -20,7 +20,7 @@ def reconstruct(tsv, x_tolerance=18, gap_ratio=3.5):
             continue
         try:
             x,y,w,h = (int(row[k]) for k in ('left','top','width','height'))
-            float(row.get('conf','-1'))
+            confidence = float(row.get('conf','-1'))
         except (ValueError,KeyError,TypeError):
             continue
         if w <= 0 or h <= 0:

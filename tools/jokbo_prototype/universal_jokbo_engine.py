@@ -11,8 +11,8 @@ BRANCHES = "子丑寅卯辰巳午未申酉戌亥"
 GANJI = frozenset(STEMS[i % 10] + BRANCHES[i % 12] for i in range(60))
 DIRECTIONS = frozenset("子丑寅卯辰巳午未申酉戌亥甲乙丙丁庚辛壬癸乾坤艮巽")
 DATE_MARKERS = frozenset("生卒忌年")
-GANJI_PAIR = re.compile(r"([甲乙丙丁戊己庚辛壬癸])\\s*([子丑寅卯辰巳午未申酉戌亥])")
-DIRECTION = re.compile(r"([㐀-鿿])\\s*([坐向])")
+GANJI_PAIR = re.compile(r"([甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥])\s*([子丑寅卯辰巳午未申酉戌亥])(?=\s*[生卒忌年])")
+DIRECTION = re.compile(r"([㐀-鿿])\s*([坐向])")
 
 
 @dataclass(frozen=True)

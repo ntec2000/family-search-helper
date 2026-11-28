@@ -29,6 +29,12 @@ jobs:
         run: python -m unittest discover -s tools -p 'test_compare_tesseract.py'
       - name: Test genealogy text parser
         run: python -m unittest discover -s tools/jokbo_prototype -p 'test_parser.py'
+      - name: Test NDL import and review queue
+        run: |
+          python -m unittest discover -s tools/jokbo_prototype -p 'test_ndl_adapter.py'
+          python -m unittest discover -s tools/jokbo_prototype -p 'test_review_queue.py'
+          python -m unittest discover -s tools/jokbo_prototype -p 'test_universal_jokbo_engine.py'
+          python -m unittest discover -s tools/jokbo_prototype -p 'test_ocr_spatial_v2.py'
       - name: Test prototype backup and restore
         run: node --test tools/jokbo_prototype/test_backup.cjs
       - name: Test integrated Flutter OCR server
@@ -60,7 +66,7 @@ jobs:
         run: |
           mkdir -p build/family-history-web/web build/family-history-web/server
           cp -a build/web/. build/family-history-web/web/
-          cp tools/jokbo_prototype/parser_engine.py tools/jokbo_prototype/requirements.txt build/family-history-web/server/
+          cp tools/jokbo_prototype/parser_engine.py tools/jokbo_prototype/ndl_adapter.py tools/jokbo_prototype/reading_order.py tools/jokbo_prototype/review_queue.py tools/jokbo_prototype/requirements.txt build/family-history-web/server/
           cp tools/start_integrated_web.cmd build/family-history-web/start_integrated_web.cmd
       - name: Upload integrated family history web
         uses: actions/upload-artifact@v4
