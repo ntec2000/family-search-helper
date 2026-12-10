@@ -260,6 +260,9 @@ class JokboParser {
       buf.write(' ');
     }
     var s = buf.toString();
+    // 세로 OCR이 구획선·얼룩을 읽은 기호(_ = ~ 『 』 등)는 한자 이름의 일부가
+    // 될 수 없다. 원문(rawText)은 그대로 두고 파싱용 문자열에서만 공백으로 바꾼다.
+    s = s.replaceAll(_ocrNoiseSymbols, ' ');
     // 세로 OCR은 간지와 날짜 숫자를 글자별로 나누기도 한다. 원문은
     // Person.rawText에 보존하고, 파싱용 문자열에서만 구조 토큰을 복원한다.
     s = s.replaceAllMapped(_spacedGanzhi, (m) => '${m[1]}${m[2]}');
@@ -272,6 +275,8 @@ class JokboParser {
     s = s.replaceAll(RegExp(r'\s+'), ' ');
     return s;
   }
+
+  static final _ocrNoiseSymbols = RegExp(r'[_＿=＝~～『』「」]');
 
   static final _personBoundary = RegExp(
       r'(?<!\S)(?=[子女男]\s*(?!坐|向|孫|女|男)[一-鿿])|^(?=[系繼]\s*子\s*(?![生卒字配墓忌父祖])[一-鿿])');
