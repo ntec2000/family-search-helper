@@ -10,6 +10,7 @@ import '../services/lunar_service.dart';
 import '../services/ganzhi_year_label.dart';
 import '../services/parent_child_review.dart';
 import '../services/surname_review.dart';
+import '../services/review_queue.dart';
 import '../services/family_name_candidates.dart';
 import '../services/female_name_display.dart';
 import '../services/daughter_order.dart';
@@ -51,6 +52,7 @@ class _ResultScreenState extends State<ResultScreen> {
   bool _relationshipsReviewed = false;
   int _reviewStep = 0;
   bool _showOnlyRelationshipIssues = false;
+  bool _showOnlyAttention = false;
   final TransformationController _imageTransform = TransformationController();
   final List<(Person, int, List<(String, String)>)> _excluded = [];
 
@@ -58,6 +60,7 @@ class _ResultScreenState extends State<ResultScreen> {
   void initState() {
     super.initState();
     _persons = widget.persons.map((person) => Person.fromMap(person.toMap())).toList();
+    _persons.forEach(ReviewQueue.recordOcrReading);
   }
 
   @override
@@ -677,6 +680,18 @@ class _ResultScreenState extends State<ResultScreen> {
     });
   }
 
+  Set<String> _attentionIds() => {
+    for (final person in _persons)
+      if (person.reviewStatus != Person.reviewReviewed &&
+          ReviewQueue.flagsFor(person, _persons, rawText: widget.rawText).isNotEmpty)
+        person.id,
+  };
+
+  void _setReviewStatus(Person person, String status) {
+    if (_saved || _saving) return;
+    setState(() => ReviewQueue.mark(person, status));
+  }
+
   bool _containsOcrExcerpt(String value) => value.trim().isNotEmpty &&
       widget.rawText.split('\n[OCR 비교 결과 · 전체/세로 열]\n')
           .any((result) => result.contains(value));
@@ -1013,8 +1028,22 @@ class _ResultScreenState extends State<ResultScreen> {
                           style: TextStyle(fontSize: 12, color: HanjiColors.mukSoft)),
                     ],
                     Text('검토 대상 ${_persons.length}명  ·  제외 ${_excluded.length}명',
-                        style: const TextStyle(fontSize: 13,
+                        style: const TextStyle(fontSize: 15,
                             fontWeight: FontWeight.w600, color: HanjiColors.ju)),
+                    Text(ReviewQueue.summarize(_persons, rawText: widget.rawText).label,
+                        key: const Key('review-summary'),
+                        style: const TextStyle(fontSize: 14, color: HanjiColors.muk)),
+                    if (_reviewStep == 0)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('확인이 필요한 인물만 보기'),
+                        subtitle: const Text('이름 누락, 판독 경로 간 불일치, 수정한 이름, 세대 미확인, '
+                            '양자·출계, 페이지 이어짐, 부모 미연결, 불명확 표시를 모읍니다. '
+                            '여기 없는 인물도 원본과 대조하세요.'),
+                        value: _showOnlyAttention,
+                        onChanged: (value) => setState(
+                            () => _showOnlyAttention = value ?? false),
+                      ),
                     const Text('누락·오독은 원문을 대조해 수정하거나 인물을 추가하세요.',
                         style: TextStyle(fontSize: 12, color: HanjiColors.mukSoft)),
                     TextButton.icon(
@@ -1072,7 +1101,7 @@ class _ResultScreenState extends State<ResultScreen> {
               ),
             ]))],
             body: TabBarView(children: [
-                _PersonList(persons: _persons, onEstimate: _reviewApproximateYear, onEstimateDeath: (p) => _reviewApproximateYear(p, death: true), onDelete: _deletePerson, onEdit: _editCandidate, onParent: _chooseParent, onUnlink: _clearParentLinks, saved: _saved || _saving, largeText: _largeText, relationshipMode: _reviewStep == 1, issueIds: _reviewStep == 1 && _showOnlyRelationshipIssues ? _relationshipIssueIds() : null),
+                _PersonList(persons: _persons, onEstimate: _reviewApproximateYear, onEstimateDeath: (p) => _reviewApproximateYear(p, death: true), onDelete: _deletePerson, onEdit: _editCandidate, onParent: _chooseParent, onUnlink: _clearParentLinks, saved: _saved || _saving, largeText: _largeText, relationshipMode: _reviewStep == 1, rawText: widget.rawText, onReviewStatus: _setReviewStatus, issueIds: _reviewStep == 1 && _showOnlyRelationshipIssues ? _relationshipIssueIds() : _reviewStep == 0 && _showOnlyAttention ? _attentionIds() : null),
                 _TextCompare(hanja: widget.rawText, hangul: hangulText,
                     onAddFromOcr: _saved || _saving ? null : _addPersonFromOcr),
                 Column(children: [
@@ -1114,7 +1143,15 @@ class _PersonList extends StatelessWidget {
   final bool largeText;
   final bool relationshipMode;
   final Set<String>? issueIds;
-  const _PersonList({required this.persons, required this.onEstimate, required this.onEstimateDeath, required this.onDelete, required this.onEdit, required this.onParent, required this.onUnlink, required this.saved, required this.largeText, required this.relationshipMode, this.issueIds});
+  final String rawText;
+  final void Function(Person, String) onReviewStatus;
+  const _PersonList({required this.persons, required this.onEstimate, required this.onEstimateDeath, required this.onDelete, required this.onEdit, required this.onParent, required this.onUnlink, required this.saved, required this.largeText, required this.relationshipMode, required this.rawText, required this.onReviewStatus, this.issueIds});
+
+  static String _statusLabel(String status) => switch (status) {
+        Person.reviewReviewed => '검수 완료',
+        Person.reviewUncertain => '불명확',
+        _ => '검수 전',
+      };
 
   // 한자(한글) 표기
   static String _a(String? s) =>
@@ -1143,8 +1180,11 @@ class _PersonList extends StatelessWidget {
           child: Text(
             issueIds == null
                 ? '표시할 인물이 없습니다.'
-                : '현재 목록에서 확인할 관계 오류 인물이 없습니다.\n'
-                  '오류가 인물 ID 중복 등 목록 전체에 관한 것인지도 확인하세요.',
+                : relationshipMode
+                ? '현재 목록에서 확인할 관계 오류 인물이 없습니다.\n'
+                  '오류가 인물 ID 중복 등 목록 전체에 관한 것인지도 확인하세요.'
+                : '자동 점검에서 확인 필요로 분류된 인물이 없습니다.\n'
+                  '자동 점검이 모든 오독을 찾지는 못하므로 원본과 대조하세요.',
             textAlign: TextAlign.center,
           ),
         ),
@@ -1213,7 +1253,7 @@ class _PersonList extends StatelessWidget {
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontWeight: FontWeight.bold,
-                    fontSize: largeText ? 21 : 16, height: 1.4)),
+                    fontSize: largeText ? 22 : 17, height: 1.4)),
             isThreeLine: relationshipMode,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             subtitle: Text([
@@ -1237,8 +1277,13 @@ class _PersonList extends StatelessWidget {
               if (!isFemale && p.spouseGreatGrandfather != null) '聘曾祖 ${_a(p.spouseGreatGrandfather)}',
               if (!isFemale && p.spouseMaternalGrandfather != null) '聘外祖 ${_a(p.spouseMaternalGrandfather)}',
               if (p.note != null) '※ ${p.note}',
+              if (!relationshipMode) '[${_statusLabel(p.reviewStatus)}]',
+              if (!relationshipMode && !saved && p.reviewStatus != Person.reviewReviewed)
+                ...ReviewQueue.flagsFor(p, persons, rawText: rawText)
+                    .where((flag) => flag.kind != 'no_parent')
+                    .map((flag) => '△ ${flag.message}'),
             ].where((s) => s.trim().isNotEmpty).join('\n'),
-                style: TextStyle(height: 1.55, fontSize: largeText ? 17 : 12)),
+                style: TextStyle(height: 1.55, fontSize: largeText ? 18 : 14)),
             leading: relationshipMode
                 ? Icon(
                     p.fatherId == null && p.motherId == null
@@ -1286,6 +1331,11 @@ class _PersonList extends StatelessWidget {
                   case 'exclude':
                     onDelete(p);
                     break;
+                  case Person.reviewReviewed:
+                  case Person.reviewUncertain:
+                  case Person.reviewUnreviewed:
+                    onReviewStatus(p, action);
+                    break;
                 }
               },
               itemBuilder: (_) => [
@@ -1309,6 +1359,18 @@ class _PersonList extends StatelessWidget {
                   PopupMenuItem(value: 'edit',
                     child: ListTile(leading: const Icon(Icons.edit_note),
                         title: Text(saved ? '인물 상세 보기' : '내용 수정'))),
+                if (!saved && !relationshipMode && p.reviewStatus != Person.reviewReviewed)
+                  const PopupMenuItem(value: Person.reviewReviewed,
+                      child: ListTile(leading: Icon(Icons.task_alt),
+                          title: Text('원본 대조 · 검수 완료로 표시'))),
+                if (!saved && !relationshipMode && p.reviewStatus != Person.reviewUncertain)
+                  const PopupMenuItem(value: Person.reviewUncertain,
+                      child: ListTile(leading: Icon(Icons.help_outline),
+                          title: Text('판독 불명확으로 표시'))),
+                if (!saved && !relationshipMode && p.reviewStatus != Person.reviewUnreviewed)
+                  const PopupMenuItem(value: Person.reviewUnreviewed,
+                      child: ListTile(leading: Icon(Icons.undo),
+                          title: Text('검수 전으로 되돌리기'))),
                 if (!saved && !relationshipMode)
                   const PopupMenuItem(value: 'exclude',
                       child: ListTile(leading: Icon(Icons.person_remove_outlined),

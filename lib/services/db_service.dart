@@ -21,7 +21,7 @@ class DbService {
         (await getApplicationDocumentsDirectory()).path, 'family_search.db');
     _db = await openDatabase(
       path,
-      version: 9,
+      version: 10,
       onCreate: (db, v) async {
         await db.execute('''
           CREATE TABLE persons (
@@ -45,6 +45,7 @@ class DbService {
             relation TEXT,
             source_image_path TEXT, raw_text TEXT,
             source_document_path TEXT, source_page_number INTEGER,
+            ocr_name_hanja TEXT, review_status TEXT, reviewed_at TEXT,
             created_at TEXT, updated_at TEXT
           )''');
         await db.execute(
@@ -54,6 +55,15 @@ class DbService {
             'CREATE TABLE app_config (k TEXT PRIMARY KEY, v TEXT)');
       },
       onUpgrade: (db, oldV, newV) async {
+        if (oldV < 10) {
+          // 검수 기록 컬럼 — 기존 인물은 '검수 전'으로 남기고 원문을 바꾸지 않는다.
+          final schema = await db.rawQuery('PRAGMA table_info(persons)');
+          for (final col in const ['ocr_name_hanja', 'review_status', 'reviewed_at']) {
+            if (!schema.any((column) => column['name'] == col)) {
+              await db.execute('ALTER TABLE persons ADD COLUMN $col TEXT');
+            }
+          }
+        }
         if (oldV < 9) {
           final schema = await db.rawQuery('PRAGMA table_info(persons)');
           if (!schema.any((column) => column['name'] == 'generated_name')) {
@@ -130,6 +140,13 @@ class DbService {
   }
 
   Database get db => _db!;
+
+  /// 연결을 닫는다. 다음 [open]에서 같은 파일을 다시 연다(앱 재실행 확인용).
+  Future<void> close() async {
+    final current = _db;
+    _db = null;
+    await current?.close();
+  }
 
   Future<void> upsertPerson(Person p) async {
     await db.insert('persons', p.toMap(),

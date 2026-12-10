@@ -4,6 +4,7 @@ import '../models/person.dart';
 import '../services/db_service.dart';
 import '../services/hanja_dict.dart';
 import '../services/romanizer.dart';
+import '../services/review_queue.dart';
 import '../services/genealogy.dart';
 import '../services/place_display.dart';
 import '../services/unknown_spouse_name.dart';
@@ -28,6 +29,7 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
   late TextEditingController _children, _sonsInLaw, _inLaws, _inLawsSpouse;
   late TextEditingController _reason;
   String _gender = 'U';
+  String _reviewStatus = Person.reviewUnreviewed;
 
   @override
   void initState() {
@@ -41,6 +43,7 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
     setState(() {
       _p = p;
       _gender = p.gender;
+      _reviewStatus = p.reviewStatus;
       _hanja = TextEditingController(text: p.nameHanja);
       _hangul = TextEditingController(
           text: p.nameHangul.isEmpty
@@ -127,6 +130,7 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
       ..inLawsSpouseNote = _orNull(_inLawsSpouse.text)
       ..reasonStatement = _orNull(_reason.text)
       ..updatedAt = DateTime.now();
+    if (_reviewStatus != _p!.reviewStatus) ReviewQueue.mark(_p!, _reviewStatus);
     await DbService.instance.upsertPerson(_p!);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -271,6 +275,28 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
                 _row(_sonsInLaw, '사위 (婿)', annotate: true),
                 _row(_inLaws, '사돈 (査頓)', annotate: true),
                 _row(_inLawsSpouse, '사돈부인'),
+                _section('검수 기록'),
+                if ((_p!.ocrNameHanja ?? '').trim().isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('OCR 원래 판독: ${_p!.ocrNameHanja}'
+                        '${_p!.nameEditedFromOcr ? ' → 사람이 수정함' : ''}',
+                        style: const TextStyle(fontSize: 16))),
+                DropdownButtonFormField<String>(
+                  key: const Key('review-status'),
+                  initialValue: _reviewStatus,
+                  decoration: const InputDecoration(labelText: '검수 상태'),
+                  items: const [
+                    DropdownMenuItem(value: Person.reviewUnreviewed, child: Text('검수 전')),
+                    DropdownMenuItem(value: Person.reviewReviewed, child: Text('원본 대조 · 검수 완료')),
+                    DropdownMenuItem(value: Person.reviewUncertain, child: Text('판독 불명확')),
+                  ],
+                  onChanged: (value) => setState(
+                      () => _reviewStatus = value ?? Person.reviewUnreviewed),
+                ),
+                if (_p!.reviewedAt != null)
+                  Padding(padding: const EdgeInsets.only(top: 6),
+                    child: Text('마지막 검수 표시: ${_p!.reviewedAt!.toLocal().toString().substring(0, 16)}',
+                        style: const TextStyle(color: HanjiColors.mukSoft))),
                 _section('FamilySearch 정합'),
                 _row(_reason, '근거 진술 (Reason This Is Correct)', maxLines: 3),
                 const SizedBox(height: 24),
@@ -286,6 +312,13 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
                       ),
                     ],
                   ),
+                const SizedBox(height: 12),
+                SizedBox(width: double.infinity, height: 56,
+                  child: FilledButton.icon(
+                    key: const Key('person-card-save'),
+                    onPressed: _save,
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: const Text('수정 내용 저장', style: TextStyle(fontSize: 18)))),
                 const SizedBox(height: 24),
               ],
             ),

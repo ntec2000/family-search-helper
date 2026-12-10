@@ -33,17 +33,22 @@ void main() {
     final legacy = await openDatabase('${directory.path}/family_search.db', version: 7,
         onCreate: (db, version) async {
       final columns = Person(id: 'legacy').toMap().keys.where((key) =>
-          key != 'source_document_path' && key != 'source_page_number' && key != 'generated_name');
+          key != 'source_document_path' && key != 'source_page_number' && key != 'generated_name' &&
+          key != 'ocr_name_hanja' && key != 'review_status' && key != 'reviewed_at');
       await db.execute('CREATE TABLE persons (${columns.map((key) =>
           '$key ${key == 'id' ? 'TEXT PRIMARY KEY' : key == 'sega' ? 'INTEGER' : 'TEXT'}').join(',')})');
       await db.execute('CREATE TABLE app_config (k TEXT PRIMARY KEY, v TEXT)');
       await db.insert('persons', Person(id: 'legacy', rawText: '기존 원문 보존').toMap()
-        ..remove('source_document_path')..remove('source_page_number')..remove('generated_name'));
+        ..remove('source_document_path')..remove('source_page_number')..remove('generated_name')
+        ..remove('ocr_name_hanja')..remove('review_status')..remove('reviewed_at'));
     });
     await legacy.close();
     await service.open();
-    expect((await service.getPerson('legacy'))!.rawText, '기존 원문 보존');
-    expect(await service.db.getVersion(), 9);
+    final legacyPerson = (await service.getPerson('legacy'))!;
+    expect(legacyPerson.rawText, '기존 원문 보존');
+    expect(legacyPerson.reviewStatus, Person.reviewUnreviewed);
+    expect(legacyPerson.ocrNameHanja, isNull);
+    expect(await service.db.getVersion(), 10);
   });
 
   tearDownAll(() async {
@@ -68,7 +73,27 @@ void main() {
     expect((await service.listPersons(search: '변국성의 부인')).single.id, wife.id);
   });
 
-  test('확인한 FamilySearch ID는 기존 연결·대기·중복을 원자적으로 보호한다', () async {
+  test('검수 상태와 OCR 원래 판독은 저장 후 다시 열어도 유지된다', () async {
+    final reviewed = Person(id: 'review-a', nameHanja: '聖甲', ocrNameHanja: '聖申',
+        rawText: '子聖申', reviewStatus: Person.reviewReviewed,
+        reviewedAt: DateTime.utc(2026, 12, 10, 3));
+    final unclear = Person(id: 'review-b', nameHanja: '', rawText: '子□',
+        reviewStatus: Person.reviewUncertain, reviewedAt: DateTime.utc(2026, 12, 10, 4));
+    await service.upsertPersonsAtomically([reviewed, unclear]);
+    await service.close();
+    await service.open();
+    final a = (await service.getPerson('review-a'))!;
+    expect(a.nameHanja, '聖甲');
+    expect(a.ocrNameHanja, '聖申');
+    expect(a.nameEditedFromOcr, isTrue);
+    expect(a.rawText, '子聖申');
+    expect(a.reviewStatus, Person.reviewReviewed);
+    expect(a.reviewedAt, DateTime.utc(2026, 12, 10, 3));
+    final b = (await service.getPerson('review-b'))!;
+    expect(b.reviewStatus, Person.reviewUncertain);
+  });
+
+    test('확인한 FamilySearch ID는 기존 연결·대기·중복을 원자적으로 보호한다', () async {
     await service.upsertPerson(Person(id: 'bind-a'));
     await service.upsertPerson(Person(id: 'bind-b'));
     await service.bindConfirmedFamilySearchId(personId: 'bind-a',

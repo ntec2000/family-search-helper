@@ -74,6 +74,13 @@ class Person {
   String? sourceDocumentPath;
   int? sourcePageNumber;
   String? rawText;
+
+  // 검수 기록 — OCR 판독과 사람이 확정한 값을 구분한다.
+  /// 인물 후보를 만든 시점의 OCR·파서 이름 판독. 사람이 수정해도 바꾸지 않는다.
+  String? ocrNameHanja;
+  /// 'unreviewed' | 'reviewed' | 'uncertain' (사람이 지정한 검수 상태)
+  String reviewStatus;
+  DateTime? reviewedAt;
   DateTime createdAt;
   DateTime updatedAt;
 
@@ -128,6 +135,9 @@ class Person {
     this.sourceDocumentPath,
     this.sourcePageNumber,
     this.rawText,
+    this.ocrNameHanja,
+    this.reviewStatus = reviewUnreviewed,
+    this.reviewedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : childrenIds = childrenIds ?? [],
@@ -135,6 +145,17 @@ class Person {
         inLawsIds = inLawsIds ?? [],
         createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now();
+
+  static const reviewUnreviewed = 'unreviewed';
+  static const reviewReviewed = 'reviewed';
+  static const reviewUncertain = 'uncertain';
+  static const reviewStatuses = {reviewUnreviewed, reviewReviewed, reviewUncertain};
+
+  /// 사람이 OCR 판독과 다른 이름으로 고쳤는지 여부.
+  bool get nameEditedFromOcr {
+    final ocr = (ocrNameHanja ?? '').trim();
+    return ocr.isNotEmpty && ocr != nameHanja.trim();
+  }
 
   String get displayName {
     final korean = nameHangul.trim();
@@ -210,6 +231,9 @@ class Person {
         'source_document_path': sourceDocumentPath,
         'source_page_number': sourcePageNumber,
         'raw_text': rawText,
+        'ocr_name_hanja': ocrNameHanja,
+        'review_status': reviewStatus,
+        'reviewed_at': reviewedAt?.toIso8601String(),
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
@@ -271,6 +295,11 @@ class Person {
         sourceDocumentPath: m['source_document_path'],
         sourcePageNumber: m['source_page_number'],
         rawText: m['raw_text'],
+        ocrNameHanja: m['ocr_name_hanja'],
+        reviewStatus: reviewStatuses.contains(m['review_status'])
+            ? m['review_status'] as String : reviewUnreviewed,
+        reviewedAt: m['reviewed_at'] == null
+            ? null : DateTime.tryParse(m['reviewed_at'] as String),
         createdAt: DateTime.parse(m['created_at']),
         updatedAt: DateTime.parse(m['updated_at']),
       );

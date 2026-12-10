@@ -371,4 +371,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+
+  testWidgets('검수 상태 표시와 확인 필요 인물만 보기', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final father = Person(id: 'f', nameHanja: '昃', gender: 'M', sega: 20, rawText: '子昃');
+    final son = Person(id: 's', nameHanja: '格', gender: 'M', sega: 21, rawText: '子格',
+        fatherId: 'f');
+    father.childrenIds.add('s');
+    final blank = Person(id: 'b', gender: 'M', sega: 21, rawText: '子', fatherId: 'f');
+    father.childrenIds.add('b');
+    await tester.pumpWidget(MaterialApp(home: ResultScreen(
+      rawText: '子昃\n子格\n子', persons: [father, son, blank], imagePath: 'missing-test-image')));
+    await tester.pumpAndSettle();
+    expect(find.text('검수 완료 0/3명 · 불명확 0/3명 · 확인 필요 1/3명'), findsOneWidget);
+    expect(find.textContaining('△ 이름 판독 없음'), findsOneWidget);
+
+    await tester.tap(find.text('확인이 필요한 인물만 보기'));
+    await tester.pumpAndSettle();
+    expect(find.text('昃 (이름: 昃)'), findsNothing);
+    expect(find.textContaining('[21世] (이름 미상)'), findsOneWidget);
+    await tester.tap(find.text('확인이 필요한 인물만 보기'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('인물 작업 메뉴 · 인물 아님 제외').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('원본 대조 · 검수 완료로 표시'));
+    await tester.pumpAndSettle();
+    expect(find.text('검수 완료 1/3명 · 불명확 0/3명 · 확인 필요 1/3명'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('인물 작업 메뉴 · 인물 아님 제외').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('판독 불명확으로 표시'));
+    await tester.pumpAndSettle();
+    expect(find.text('검수 완료 1/3명 · 불명확 1/3명 · 확인 필요 1/3명'), findsOneWidget);
+    expect(find.textContaining('[불명확]'), findsOneWidget);
+  });
 }

@@ -68,6 +68,11 @@ class _CandidateEditorState extends State<CandidateEditor> {
     content: SizedBox(width: 560, child: SingleChildScrollView(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text('개인 이름 미상인 딸은 성씨만 입력하세요. 원문에 없는 정보는 만들지 않습니다.'),
+        if ((widget.person.ocrNameHanja ?? '').trim().isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text('OCR 원래 판독: ${widget.person.ocrNameHanja} '
+                '(수정해도 이 기록은 그대로 보존됩니다)',
+                key: const Key('ocr-original-reading'))),
         DropdownButtonFormField<String>(
           initialValue: _gender,
           decoration: const InputDecoration(labelText: '성별'),
