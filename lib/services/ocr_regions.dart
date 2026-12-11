@@ -259,14 +259,15 @@ Uint8List genealogyOcrNameCrop(Uint8List bytes) {
   return Uint8List.fromList(img.encodePng(enlarged));
 }
 
-/// Reflow large heading glyphs into one horizontal line without rotating them.
+typedef _Glyph = ({int top, int bottom, int left, int right});
+
+/// Large heading glyphs at the top of a column (marker plus name).
 /// Smaller printed Korean readings are excluded by relative glyph height.
-/// This is a second OCR view, never a replacement for the source image.
-Uint8List? genealogyOcrNameStrip(Uint8List bytes) {
+List<img.Image>? _headingGlyphs(Uint8List bytes) {
   final image = img.decodeImage(bytes);
   if (image == null) throw const FormatException('열 이미지를 해독할 수 없습니다.');
   if (image.width <= 24 || image.height <= 24) return null;
-  final runs = <({int top, int bottom, int left, int right})>[];
+  final runs = <_Glyph>[];
   final gap = (image.height * .008).round().clamp(2, 5);
   int? top;
   var last = 0;
@@ -304,7 +305,7 @@ Uint8List? genealogyOcrNameStrip(Uint8List bytes) {
     final height = run.bottom - run.top + 1;
     return height > value ? height : value;
   });
-  final selected = <({int top, int bottom, int left, int right})>[];
+  final selected = <_Glyph>[];
   for (final run in runs) {
     final height = run.bottom - run.top + 1;
     if (height < largest * .65) {
@@ -318,20 +319,49 @@ Uint8List? genealogyOcrNameStrip(Uint8List bytes) {
     if (selected.length > 5) return null;
   }
   if (selected.length < 2) return null;
-  final strip = img.Image(width: selected.length * 80 + 24, height: 88);
+  if (selected.length < 2) return null;
+  return [for (final run in selected)
+    img.copyCrop(image, x: run.left, y: run.top,
+        width: run.right - run.left + 1, height: run.bottom - run.top + 1)];
+}
+
+img.Image _fit64(img.Image glyph) {
+  final scale = 64 / (glyph.width > glyph.height ? glyph.width : glyph.height);
+  return img.copyResize(glyph,
+      width: (glyph.width * scale).round().clamp(1, 64),
+      height: (glyph.height * scale).round().clamp(1, 64),
+      interpolation: img.Interpolation.linear);
+}
+
+/// Reflow large heading glyphs into one horizontal line without rotating them.
+/// This is a second OCR view, never a replacement for the source image.
+Uint8List? genealogyOcrNameStrip(Uint8List bytes) {
+  final glyphs = _headingGlyphs(bytes);
+  if (glyphs == null) return null;
+  final strip = img.Image(width: glyphs.length * 80 + 24, height: 88);
   img.fill(strip, color: img.ColorRgb8(255, 255, 255));
-  for (var i = 0; i < selected.length; i++) {
-    final run = selected[i];
-    final glyph = img.copyCrop(image, x: run.left, y: run.top,
-        width: run.right - run.left + 1, height: run.bottom - run.top + 1);
-    final scale = 64 / (glyph.width > glyph.height ? glyph.width : glyph.height);
-    final resized = img.copyResize(glyph,
-        width: (glyph.width * scale).round().clamp(1, 64),
-        height: (glyph.height * scale).round().clamp(1, 64),
-        interpolation: img.Interpolation.linear);
+  for (var i = 0; i < glyphs.length; i++) {
+    final resized = _fit64(glyphs[i]);
     img.compositeImage(strip, resized,
         dstX: 12 + i * 80 + (64 - resized.width) ~/ 2,
         dstY: 12 + (64 - resized.height) ~/ 2);
   }
   return Uint8List.fromList(img.encodePng(strip));
+}
+
+/// The same large heading glyphs restacked as one clean vertical column, for
+/// engines with a vertical-text model (web Tesseract chi_tra_vert). Small
+/// readings beside the name are left out. A review view, never a replacement.
+Uint8List? genealogyOcrNameColumn(Uint8List bytes) {
+  final glyphs = _headingGlyphs(bytes);
+  if (glyphs == null) return null;
+  final column = img.Image(width: 100, height: glyphs.length * 84 + 24);
+  img.fill(column, color: img.ColorRgb8(255, 255, 255));
+  for (var i = 0; i < glyphs.length; i++) {
+    final resized = _fit64(glyphs[i]);
+    img.compositeImage(column, resized,
+        dstX: 18 + (64 - resized.width) ~/ 2,
+        dstY: 12 + i * 84 + 8 + (64 - resized.height) ~/ 2);
+  }
+  return Uint8List.fromList(img.encodePng(column));
 }

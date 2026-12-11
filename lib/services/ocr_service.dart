@@ -92,7 +92,7 @@ class OcrService {
     final rawColumns = <String>[];
     final generationLabels = <String?>[];
     final headingAlternatives = <String>[];
-    var nameRetriesLeft = kIsWeb ? 2 : 10;
+    var nameRetriesLeft = kIsWeb ? 6 : 10;
     await readRowsInOrder(regions.length, (i) async {
       final row = regions[i];
       onProgress?.call('세대 구획 ${i + 1}/${regions.length} 한자 인식 중...');
@@ -107,31 +107,30 @@ class OcrService {
         if (columnTexts != null && hasReadableText(columnTexts)) {
           rawColumns.add(columnTexts.join('\n'));
           final layouts = await compute(genealogyOcrColumnLayouts, columns);
-          final retryIndices = kIsWeb
-              ? [for (var j = 0; j < columns.length; j++)
-                  if (!layouts[j].startsLow &&
-                      _barePersonMarker.hasMatch(columnTexts[j].trim())) j]
-                  .take(nameRetriesLeft)
-              : selectHeadingRetries(columnTexts, layouts,
-                  limit: rowRetryQuota(nameRetriesLeft, regions.length - i - 1));
+          final retryIndices = selectHeadingRetries(columnTexts, layouts,
+              limit: rowRetryQuota(nameRetriesLeft, regions.length - i - 1));
           for (final j in retryIndices) {
             nameRetriesLeft--;
             try {
-              final strip = kIsWeb ? null :
-                  await compute(genealogyOcrNameStrip, columns[j]);
+              // Web Tesseract uses a vertical model, so restack the large
+              // glyphs as a column; ML Kit reads them as a horizontal line.
+              final strip = await compute(
+                  kIsWeb ? genealogyOcrNameColumn : genealogyOcrNameStrip, columns[j]);
               final Uint8List crop = strip ??
                   await compute<Uint8List, Uint8List>(genealogyOcrNameCrop, columns[j]);
               final retry = await recognize(
                   await storeImageBytes(crop, extension: 'png'),
-                  singleColumn: strip == null, horizontalLine: strip != null);
+                  singleColumn: kIsWeb || strip == null,
+                  horizontalLine: !kIsWeb && strip != null);
               if (retry.text.trim().isNotEmpty) {
                 rawColumns.add('[구획 ${i + 1} · 열 ${j + 1} 인명 재판독] ${retry.text.trim()}');
               }
-              final review = reviewHeadingCandidate(retry.text);
+              final review = retryHeadingCandidate(columnTexts[j], retry.text);
               if (review != null && !headingAlternatives.contains(review)) {
                 headingAlternatives.add(review);
               }
-              final candidate = recoverBareName(columnTexts[j], review ?? retry.text);
+              final candidate = recoverBareName(columnTexts[j], review ?? retry.text) ??
+                  (review == null ? null : dropReadingSuffix(columnTexts[j], review));
               if (candidate != null) columnTexts[j] = candidate;
             } catch (_) {
               // A retry failure does not discard the first pass.
@@ -190,6 +189,7 @@ class OcrService {
   }
 
   static final _barePersonMarker = RegExp(r'^[子女男]$');
+  static const _flatGlyphs = '一二三工上下士土王丁干小';
   static final _shortPersonName = RegExp(r'^[子女男][一-鿿]{1,3}$');
   static final _detailMarker = RegExp(r'[子女男字號墓配生卒父祖系繼坐向忌]');
 
@@ -270,6 +270,18 @@ class OcrService {
     return compact;
   }
 
+  /// The retry view keeps only large glyphs, so a small 子/女/男 marker beside
+  /// a large name can drop out. Borrow the marker only from the first pass of
+  /// the same column; never invent one.
+  static String? retryHeadingCandidate(String first, String retry) {
+    final direct = reviewHeadingCandidate(retry);
+    if (direct != null) return direct;
+    final compact = retry.replaceAll(RegExp(r'\s+'), '');
+    final marker = RegExp(r'^\s*([子女男])').firstMatch(first)?.group(1);
+    if (marker == null || !RegExp(r'^[一-鿿]{1,4}$').hasMatch(compact)) return null;
+    return reviewHeadingCandidate('$marker$compact');
+  }
+
   /// Only restore missing text. Keep already recognized names unchanged.
   static String? recoverBareName(String first, String retry) {
     final marker = first.trim();
@@ -281,6 +293,34 @@ class OcrService {
       return null;
     }
     return candidate;
+  }
+
+  /// The first pass sometimes reads a small printed reading beside a name
+  /// (e.g. Korean 승렬 next to 承烈) as one or two more Han characters. The retry
+  /// view keeps only the large glyphs. Accept it only when it equals the first
+  /// pass minus one or two trailing characters; otherwise keep the first pass.
+  static String? dropReadingSuffix(String first, String retry) {
+    final lines = first.split('\n');
+    final head = lines.first.trimRight();
+    final match = RegExp(r'^([子女男])\s*([一-鿿]{2,5})(?=\s|$)').firstMatch(head.trimLeft());
+    final candidate = retry.replaceAll(RegExp(r'\s+'), '');
+    if (match == null || !RegExp(r'^[子女男][一-鿿]{1,4}$').hasMatch(candidate)) {
+      return null;
+    }
+    final firstName = '${match[1]}${match[2]}';
+    final extra = firstName.length - candidate.length;
+    if (extra < 1 || extra > 2 || candidate.length < 2 ||
+        !firstName.startsWith(candidate) ||
+        _detailMarker.hasMatch(firstName.substring(1)) ||
+        // Flat glyphs can fall below the large-glyph height cut in the retry
+        // view; never drop one of them on that basis.
+        firstName.substring(candidate.length).split('').any(_flatGlyphs.contains)) {
+      return null;
+    }
+    final leading = head.length - head.trimLeft().length;
+    final rest = head.trimLeft().substring(match.end);
+    lines[0] = '${head.substring(0, leading)}$candidate$rest';
+    return lines.join('\n');
   }
 
   /// 구획 결과가 전부 비었다면 읽힌 전체 페이지 결과를 잃지 않는다.
