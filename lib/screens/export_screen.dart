@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import '../services/narrative_export.dart';
 import '../models/person.dart';
 import '../services/db_service.dart';
 import '../services/gedcom_export.dart';
@@ -286,19 +287,19 @@ class _State extends State<ExportScreen> {
     }
     return buf.toString();
   }
-  void _previewText() async {
+  void _previewText({bool narrative = false}) async {
     final list = await DbService.instance.listPersons(creationOrder: true);
-    final text = _buildText(list);
+    final text = narrative ? NarrativeExport.build(list) : _buildText(list);
     if (!mounted) return;
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('내보내기 미리보기'),
+        title: Text(narrative ? '인물별 서술 미리보기' : '내보내기 미리보기'),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
             child: SelectableText(text,
-                style: const TextStyle(fontSize: 13, height: 1.6)),
+                style: const TextStyle(fontSize: 16, height: 1.6)),
           ),
         ),
         actions: [
@@ -651,6 +652,17 @@ class _State extends State<ExportScreen> {
                 subtitle: const Text('정렬된 텍스트 · 字/배우자 한글 표기 · 복사·공유'),
                 trailing: const Icon(Icons.visibility),
                 onTap: _previewText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                key: const Key('narrative-export'),
+                leading: const Icon(Icons.menu_book_outlined, color: HanjiColors.muk),
+                title: const Text('인물별 서술 (족보 번역 형식)'),
+                subtitle: const Text('본인 → 아내 → 처가 → 자녀 → 딸·사위 순 · 연결한 가족관계만 사용'),
+                trailing: const Icon(Icons.visibility),
+                onTap: () => _previewText(narrative: true),
               ),
             ),
             const SizedBox(height: 8),
