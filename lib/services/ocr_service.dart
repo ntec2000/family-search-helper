@@ -369,7 +369,19 @@ class OcrService {
           (review == null ? null : dropReadingSuffix(first, review));
     }
     final lineText = await take(nameStrip, true);
-    add(retryHeadingCandidate(first, lineText), line);
+    final lineReading = retryHeadingCandidate(first, lineText);
+    add(lineReading, line);
+    if (web && lineReading != null) {
+      // A second line view of the name glyphs without the large marker, used
+      // only when the first line reading has one character per glyph.
+      final tail = await compute(genealogyOcrNameStripTail, column);
+      if (tail != null &&
+          lineText.replaceAll(RegExp(r'[^一-鿿]'), '').length == tail.glyphs) {
+        add(structuredHeadingCandidate(
+            '${lineReading[0]}${await take(tail.image, true)}', 1,
+            tail.glyphs - 1), line);
+      }
+    }
     if (web) {
       final nameColumn = await compute(genealogyOcrNameColumn, column);
       if (nameColumn != null) {
@@ -409,6 +421,22 @@ class OcrService {
                 reading.engine == 'line')) {
           return reading.text;
         }
+      }
+      // Second rule: the line model read the same name in two different
+      // views (marker row kept and names alone), and a vertical-model read
+      // agrees on at least half of its glyphs. On the sample pages the line
+      // model read name glyphs that the vertical model misread (炳 as 對/媚)
+      // and the reverse did not hold for repeated line readings; a repeated
+      // line reading with no vertical support (丙曬 as 摧曬) is still refused.
+      for (final reading in readings) {
+        if (reading.engine != 'line') continue;
+        final repeats = readings.where((other) =>
+            other.engine == 'line' && other.text == reading.text).length;
+        if (repeats < 2) continue;
+        final supported = readings.any((other) => other.engine == 'vertical' &&
+            other.text[0] == reading.text[0] &&
+            namesAgree(reading.text, other.text.substring(1)));
+        if (supported) return reading.text;
       }
       return null;
     }

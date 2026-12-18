@@ -381,6 +381,7 @@ List<img.Image>? _headingGlyphs(Uint8List bytes) {
     if (rowRight > right) right = rowRight;
   }
   finish();
+  _joinStackedParts(runs);
   if (runs.length < 2) return null;
   final largest = runs.fold<int>(0, (value, run) {
     final height = run.bottom - run.top + 1;
@@ -405,6 +406,38 @@ List<img.Image>? _headingGlyphs(Uint8List bytes) {
         width: run.right - run.left + 1, height: run.bottom - run.top + 1)];
 }
 
+/// A glyph built from stacked parts with a gap between them (吉 = 士 over 口)
+/// can come out as two short ink runs. Join two adjacent short runs when,
+/// together, they are no taller than the tallest run and about as wide as it:
+/// one ordinary glyph. A stacked pair of small printed readings is much
+/// narrower and stays apart.
+void _joinStackedParts(List<_Glyph> runs) {
+  if (runs.length < 3) return;
+  var tallest = runs.first;
+  for (final run in runs) {
+    if (run.bottom - run.top > tallest.bottom - tallest.top) tallest = run;
+  }
+  final height = tallest.bottom - tallest.top + 1;
+  final width = tallest.right - tallest.left + 1;
+  for (var i = 0; i + 1 < runs.length; i++) {
+    final a = runs[i];
+    final b = runs[i + 1];
+    final ha = a.bottom - a.top + 1;
+    final hb = b.bottom - b.top + 1;
+    if (ha >= height * .65 || hb >= height * .65) continue;
+    final joined = b.bottom - a.top + 1;
+    final left = a.left < b.left ? a.left : b.left;
+    final right = a.right > b.right ? a.right : b.right;
+    if (joined > height * 1.1 || joined < height * .75 ||
+        b.top - a.bottom - 1 > height * .2 ||
+        right - left + 1 < width * .7) {
+      continue;
+    }
+    runs[i] = (top: a.top, bottom: b.bottom, left: left, right: right);
+    runs.removeAt(i + 1);
+  }
+}
+
 img.Image _fit64(img.Image glyph) {
   final scale = 64 / (glyph.width > glyph.height ? glyph.width : glyph.height);
   return img.copyResize(glyph,
@@ -418,6 +451,15 @@ img.Image _fit64(img.Image glyph) {
 Uint8List? genealogyOcrNameStrip(Uint8List bytes) {
   final glyphs = _headingGlyphs(bytes);
   return glyphs == null ? null : _stackStrip(glyphs);
+}
+
+/// The large heading glyphs after the first one (the 子/女 marker when it is
+/// printed large) as one line, with the total glyph count, so a reading of
+/// the full strip can be checked against a reading of the name alone.
+({Uint8List image, int glyphs})? genealogyOcrNameStripTail(Uint8List bytes) {
+  final glyphs = _headingGlyphs(bytes);
+  if (glyphs == null || glyphs.length < 3) return null;
+  return (image: _stackStrip(glyphs.sublist(1)), glyphs: glyphs.length);
 }
 
 Uint8List _stackStrip(List<img.Image> glyphs) {
@@ -498,6 +540,7 @@ typedef GenealogyHeadingView = ({Uint8List image, int markers, int names,
     if (rowRight > right) right = rowRight;
   }
   finish();
+  _joinStackedParts(runs);
   if (runs.length < 2) return null;
   final largest = runs.fold<int>(0, (value, run) {
     final height = run.bottom - run.top + 1;

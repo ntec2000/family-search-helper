@@ -150,4 +150,41 @@ void main() {
       expect(disagree, isNull);
     });
   });
+
+  group('가로 모델 반복 판독 규칙', () {
+    HeadingReading line(String t) => (text: t, engine: 'line');
+    HeadingReading vertical(String t) => (text: t, engine: 'vertical');
+
+    test('가로 모델이 두 보기에서 같게 읽고 세로 모델이 절반 이상 맞으면 고른다', () {
+      expect(OcrService.chooseHeadingReading(
+          [line('子炳旭'), vertical('子媚如'), line('子炳旭'), vertical('子媽旭')],
+          crossEngine: true), '子炳旭');
+    });
+    test('세로 모델과 맞는 글자가 없으면 반복돼도 고르지 않는다', () {
+      expect(OcrService.chooseHeadingReading(
+          [line('子摧曬'), vertical('子丙呢'), line('子摧曬')], crossEngine: true),
+          isNull);
+    });
+    test('세로 모델만 두 번 같게 읽은 경우는 이 규칙으로 고르지 않는다', () {
+      expect(OcrService.chooseHeadingReading(
+          [line('子必珍'), vertical('子儿珍'), vertical('子儿珍')], crossEngine: true),
+          isNull);
+    });
+  });
+
+  test('위아래로 떨어진 두 부분(吉 = 士 + 口)은 한 글자로 합친다', () {
+    final image = blank();
+    ink(image, 30, 20, 79, 75); // 큰 글자 1
+    ink(image, 30, 90, 79, 145); // 큰 글자 2
+    ink(image, 30, 160, 79, 190); // 士 부분
+    ink(image, 35, 198, 74, 220); // 口 부분
+    final tail = genealogyOcrNameStripTail(bytes(image))!;
+    expect(tail.glyphs, 3);
+    final narrow = blank();
+    ink(narrow, 30, 20, 79, 75);
+    ink(narrow, 30, 90, 79, 145);
+    ink(narrow, 75, 160, 90, 185); // 좁은 작은 독음 두 글자
+    ink(narrow, 75, 192, 90, 217);
+    expect(genealogyOcrNameStripTail(bytes(narrow)), isNull);
+  });
 }
