@@ -12,3 +12,11 @@ external JSPromise<JSString> _recognizeGlyph(JSString path);
 
 Future<String> recognizeGlyphInBrowser(String path) async =>
     (await _recognizeGlyph(path.toJS).toDart).toDart;
+
+
+@JS('jokboRecognizeLine')
+external JSPromise<JSString> _recognizeLine(JSString path);
+
+/// One horizontal line, read with the horizontal chi_tra model.
+Future<String> recognizeLineInBrowser(String path) async =>
+    (await _recognizeLine(path.toJS).toDart).toDart;

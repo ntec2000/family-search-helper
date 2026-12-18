@@ -20,15 +20,21 @@
     return enginePromise;
   }
 
+  // mode: true = one vertical column (chi_tra_vert), false = whole page,
+  // 'line' = one horizontal line (chi_tra, for restacked name glyphs).
   function worker(singleColumn) {
     if (!workers.has(singleColumn)) {
+      const line = singleColumn === 'line';
       const initializing = (async () => {
         await loadEngine();
         const instance = await globalThis.Tesseract.createWorker(
-          singleColumn ? 'chi_tra_vert' : 'chi_tra_vert+kor', 1, {
+          line ? 'chi_tra' : singleColumn ? 'chi_tra_vert' : 'chi_tra_vert+kor', 1, {
             workerPath: `${cdn}tesseract.js@${version}/dist/worker.min.js`,
             corePath: `${cdn}tesseract.js-core@${version}`,
-            ...(singleColumn
+            ...(line
+              ? {langPath: new URL('ocr-models/', document.baseURI).href,
+                 gzip: false, cachePath: 'jokbo-line-fast-v1'}
+              : singleColumn
               ? {langPath: new URL('ocr-models/', document.baseURI).href,
                  gzip: false, cachePath: 'jokbo-best-v1'}
               : {langPath: 'https://tessdata.projectnaptha.com/4.0.0'}),
@@ -77,10 +83,10 @@
   }
 
   let pending = Promise.resolve();
-  function recognize(path, singleColumn, glyph) {
+  function recognize(path, singleColumn, glyph, line = false) {
     const result = pending.then(async () => {
       const service = await localService();
-      if (service) {
+      if (service && !line) {
         const image = await fetch(path);
         if (!image.ok) throw new Error('선택한 이미지 영역을 읽지 못했습니다.');
         const response = await fetch(glyph ? '/api/ocr/glyph' : '/api/ocr', {
@@ -92,9 +98,9 @@
         if (typeof data.raw !== 'string') throw new Error('판독 응답 형식이 올바르지 않습니다.');
         return data.raw;
       }
-      const instance = await worker(singleColumn || glyph);
+      const instance = await worker(line ? 'line' : (singleColumn || glyph));
       await instance.setParameters({
-        tessedit_pageseg_mode: glyph ? '10' : '5',
+        tessedit_pageseg_mode: glyph ? '10' : line ? '7' : '5',
         preserve_interword_spaces: '1',
       });
       const canvas = glyph ? await rotatedGlyph(path) : null;
@@ -111,4 +117,5 @@
   globalThis.jokboRecognize = (path, singleColumn = false) =>
     recognize(path, singleColumn, false);
   globalThis.jokboRecognizeGlyph = path => recognize(path, true, true);
+  globalThis.jokboRecognizeLine = path => recognize(path, false, false, true);
 })();

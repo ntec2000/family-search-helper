@@ -90,4 +90,64 @@ void main() {
       expect(OcrService.applyStructuredHeading('『炳直=生', '子對直'), '子炳直=生');
     });
   });
+
+  group('두 엔진 대조', () {
+    HeadingReading line(String t) => (text: t, engine: 'line');
+    HeadingReading vertical(String t) => (text: t, engine: 'vertical');
+
+    test('웹에서는 가로·세로 두 모델이 똑같이 읽어야 고른다', () {
+      expect(OcrService.chooseHeadingReading(
+          [line('子核'), vertical('子核')], crossEngine: true), '子核');
+      // 같은 모델이 두 보기에서 같은 오독을 반복해도 고르지 않는다.
+      expect(OcrService.chooseHeadingReading(
+          [line('子摧曬'), vertical('子丙呢'), line('子摧曬')],
+          first: '丙曬', crossEngine: true), isNull);
+      expect(OcrService.chooseHeadingReading(
+          [line('子炳烈'), vertical('子媚列'), line('子炳烈'), vertical('子炳烈')],
+          crossEngine: true), '子炳烈');
+    });
+
+    test('가로 모델과 첫 판독(세로 모델)이 같은 이름이면 고른다', () {
+      expect(OcrService.chooseHeadingReading(
+          [line('子炳直'), vertical('子對直')], first: '炳直', crossEngine: true),
+          '子炳直');
+    });
+
+    test('Android(한 엔진)는 두 보기가 절반 이상 맞으면 고른다', () {
+      expect(OcrService.chooseHeadingReading([line('子承勳'), line('子承熏')]), '子承勳');
+      expect(OcrService.chooseHeadingReading([line('子媚如'), line('子媽旭')]), isNull);
+    });
+
+    test('replaceAgreedName은 같은 길이의 다른 이름만 바꾸고 나머지는 보존한다', () {
+      expect(OcrService.replaceAgreedName('子對列  大', '子炳烈'), '子炳烈  大');
+      expect(OcrService.replaceAgreedName('子格\n字君平', '子各'), '子各\n字君平');
+      expect(OcrService.replaceAgreedName('子格', '子格'), isNull);
+      expect(OcrService.replaceAgreedName('子承烈信', '子承烈'), isNull);
+      expect(OcrService.replaceAgreedName('女權頭', '子權頭'), isNull);
+    });
+
+    test('표시 줄의 字 뒤에 숫자가 오면 子로 읽는다', () {
+      expect(OcrService.structuredHeadingCandidate('字三炳烈', 2, 2), '子炳烈');
+      expect(OcrService.structuredHeadingCandidate('字炳烈', 1, 2), isNull);
+    });
+
+    test('retryHeading: 두 모델이 같게 읽은 이름으로 첫 판독의 빈 이름을 채운다', () async {
+      final image = img.fill(img.Image(width: 120, height: 300),
+          color: img.ColorRgb8(255, 255, 255));
+      void box(int x1, int y1, int x2, int y2) => img.fillRect(image,
+          x1: x1, y1: y1, x2: x2, y2: y2, color: img.ColorRgb8(0, 0, 0));
+      box(25, 20, 44, 39);
+      box(65, 20, 84, 39);
+      box(30, 60, 79, 109);
+      final raws = <String>[];
+      final result = await OcrService.retryHeading('說', bytes(image),
+          (view, line) async => line ? '子二核' : '子\n二\n核',
+          web: true, onRaw: raws.add);
+      expect(result, '子核');
+      expect(raws, hasLength(2));
+      final disagree = await OcrService.retryHeading('說', bytes(image),
+          (view, line) async => line ? '子二核' : '子二孩', web: true);
+      expect(disagree, isNull);
+    });
+  });
 }

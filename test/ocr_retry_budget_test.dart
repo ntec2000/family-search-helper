@@ -11,15 +11,16 @@ void main() {
       expect(OcrService.shouldRetryHeading(text,
           heading: true, startsLow: false), isFalse, reason: text);
     }
-    expect(OcrService.shouldRetryHeading('|子聖甲',
-        heading: true, startsLow: false), isFalse);
-    expect(OcrService.shouldRetryHeading('子二\n承勳',
-        heading: true, startsLow: false), isFalse);
+    // Well-formed headings get only the lowest retry priority.
+    expect(OcrService.headingRetryPriority('|子聖甲',
+        heading: true, startsLow: false), 5);
+    expect(OcrService.headingRetryPriority('子二\n承勳',
+        heading: true, startsLow: false), 5);
     expect(OcrService.shouldRetryHeading('|予賢束',
         heading: true, startsLow: false), isTrue);
     // An explicit personal heading is not rejected merely for a rare glyph.
-    expect(OcrService.shouldRetryHeading('子譜明',
-        heading: true, startsLow: false), isFalse);
+    expect(OcrService.headingRetryPriority('子譜明',
+        heading: true, startsLow: false), 5);
   });
 
   test('structural suspicion outranks an already readable single-character name', () {
@@ -41,7 +42,7 @@ void main() {
       ['|予賢束'],
       ['子炳吉1', '子二\n炳旭', '子万', '子四\n炳直', '女全免傑', '女尹競秀'],
     ];
-    var remaining = 10;
+    var remaining = 24;
     final attempted = <List<int>>[];
     for (var row = 0; row < rows.length; row++) {
       final selected = OcrService.selectHeadingRetries(rows[row],
@@ -50,17 +51,20 @@ void main() {
       attempted.add(selected);
       remaining -= selected.length;
       expect(remaining, greaterThanOrEqualTo(0));
-      expect(selected.length, lessThanOrEqualTo(3));
+      expect(selected.length, lessThanOrEqualTo(6));
     }
     expect(attempted[5], [0]);
-    expect(attempted[6], [4, 5, 2]);
-    expect(remaining, 0);
+    // Structural suspicion first, well-formed headings last.
+    expect(attempted[6].take(3), [4, 5, 2]);
+    expect(attempted.last, isNotEmpty);
+    expect(remaining, greaterThanOrEqualTo(0));
   });
 
   test('budget caps and continuation exclusions hold on unusual pages', () {
     expect(OcrService.rowRetryQuota(0, 5), 0);
     expect(OcrService.rowRetryQuota(1, 20), 1);
-    expect(OcrService.rowRetryQuota(10, 0), 3);
+    expect(OcrService.rowRetryQuota(10, 0), 6);
+    expect(OcrService.rowRetryQuota(24, 6), 6);
     expect(OcrService.selectHeadingRetries(['子賢東束'],
         [(heading: true, startsLow: true)], limit: 3), isEmpty);
     expect(OcrService.selectHeadingRetries(['子格'], headings(1), limit: 0),

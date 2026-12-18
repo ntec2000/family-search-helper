@@ -51,8 +51,12 @@ void main() {
         heading: false, startsLow: false), isFalse);
     expect(OcrService.shouldRetryHeading('子賢東束',
         heading: true, startsLow: true), isFalse);
+    // A well-formed heading is re-read last (priority 5), only with budget
+    // left, and changed only when two engines agree.
+    expect(OcrService.headingRetryPriority('子承勳',
+        heading: true, startsLow: false), 5);
     expect(OcrService.shouldRetryHeading('子承勳',
-        heading: true, startsLow: false), isFalse);
+        heading: false, startsLow: false), isFalse);
   });
 
   test('reflow candidates contain only one person heading and no event fields', () {
