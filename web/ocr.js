@@ -20,6 +20,24 @@
     return enginePromise;
   }
 
+  // tesseract.js picks the relaxed-SIMD core where the browser supports it;
+  // in Chromium that build aborted with "missing function DotProductSSE"
+  // (checked with tesseract.js 7.0.0). Pin the SIMD core, or the plain core
+  // where WebAssembly SIMD is unavailable.
+  function corePath() {
+    const simd = (() => {
+      try {
+        return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0,
+          1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15,
+          253, 98, 11]));
+      } catch (_) {
+        return false;
+      }
+    })();
+    return `${cdn}tesseract.js-core@${version}/` +
+      (simd ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js');
+  }
+
   // mode: true = one vertical column (chi_tra_vert), false = whole page,
   // 'line' = one horizontal line (chi_tra, for restacked name glyphs).
   function worker(singleColumn) {
@@ -30,7 +48,7 @@
         const instance = await globalThis.Tesseract.createWorker(
           line ? 'chi_tra' : singleColumn ? 'chi_tra_vert' : 'chi_tra_vert+kor', 1, {
             workerPath: `${cdn}tesseract.js@${version}/dist/worker.min.js`,
-            corePath: `${cdn}tesseract.js-core@${version}`,
+            corePath: corePath(),
             ...(line
               ? {langPath: new URL('ocr-models/', document.baseURI).href,
                  gzip: false, cachePath: 'jokbo-line-fast-v1'}
