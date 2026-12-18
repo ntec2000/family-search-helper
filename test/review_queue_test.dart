@@ -73,4 +73,13 @@ void main() {
       ..['review_status'] = 'bogus';
     expect(Person.fromMap(map).reviewStatus, Person.reviewUnreviewed);
   });
+
+  test('있을 수 없는 간지(甲丑)는 판독 확인 대상으로 표시하고 올바른 간지는 표시하지 않는다', () {
+    final bad = Person(id: 'g1', nameHanja: '格', gender: 'M', rawText: '子格 甲丑生')
+      ..birthDateLunar = '甲丑生';
+    final good = Person(id: 'g2', nameHanja: '格', gender: 'M', rawText: '子格 甲子生')
+      ..birthDateLunar = '甲子生';
+    expect(ReviewQueue.flagsFor(bad, [bad]).map((f) => f.kind), contains('invalid_ganzhi'));
+    expect(ReviewQueue.flagsFor(good, [good]).map((f) => f.kind), isNot(contains('invalid_ganzhi')));
+  });
 }

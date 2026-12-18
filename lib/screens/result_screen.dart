@@ -4,6 +4,7 @@ import '../widgets/family_candidates_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/person.dart';
+import '../services/jokbo_reading.dart';
 import '../services/hanja_dict.dart';
 import '../services/db_service.dart';
 import '../services/lunar_service.dart';
@@ -1153,6 +1154,12 @@ class _PersonList extends StatelessWidget {
         _ => '검수 전',
       };
 
+  // 날짜·좌향 풀이. 원문은 그대로 두고 옆에 덧붙인다.
+  static String _r(String? s) {
+    final reading = JokboReading.any(s);
+    return reading == null ? '' : ' → $reading';
+  }
+
   // 한자(한글) 표기
   static String _a(String? s) =>
       (s == null || s.trim().isEmpty) ? '' : HanjaDict.instance.annotate(s.trim());
@@ -1263,12 +1270,12 @@ class _PersonList extends StatelessWidget {
                 '모친: ${p.motherId == null ? "미연결" : persons.where((candidate) => candidate.id == p.motherId).map((candidate) => candidate.nameHanja.isNotEmpty ? candidate.nameHanja : candidate.nameHangul).firstOrNull ?? "외부 인물(${p.motherId})"}',
 
               if (p.ja != null) '字 ${_a(p.ja)}',
-              if (p.birthDateLunar != null) '生 ${p.birthDateLunar}',
+              if (p.birthDateLunar != null) '生 ${p.birthDateLunar}${_r(p.birthDateLunar)}',
               if (p.birthDateSolar?.isNotEmpty == true) '서기 ${p.birthDateSolar}',
               if (p.birthPlace != null) '生地 ${_a(p.birthPlace)}',
-              if (p.deathDateLunar != null) '卒 ${p.deathDateLunar}',
+              if (p.deathDateLunar != null) '卒 ${p.deathDateLunar}${_r(p.deathDateLunar)}',
               if (p.deathDateSolar?.isNotEmpty == true) '사망 서기 ${p.deathDateSolar}',
-              if (p.burialPlace != null) '墓 ${_a(p.burialPlace)}',
+              if (p.burialPlace != null) '墓 ${_a(p.burialPlace)}${_r(p.burialPlace)}',
               if (p.spouseHanja != null)
                 (isFemale ? '夫(사위) ' : '配 ') + _a(p.spouseHanja) +
                     (p.spouseBongwan != null ? ' (${_a(p.spouseBongwan)})' : ''),

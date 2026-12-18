@@ -1,4 +1,5 @@
 import '../models/person.dart';
+import 'jokbo_reading.dart';
 
 /// 사람이 확인해야 할 근거. 점수나 확률을 만들지 않고, 실제로 관찰된
 /// 조건(이름 누락, 판독 경로 간 불일치, 수정 이력, 관계 미연결 등)만 표시한다.
@@ -77,6 +78,19 @@ class ReviewQueue {
     if (_continuation.hasMatch(source)) {
       flags.add(const ReviewFlag('continuation',
           '다른 페이지 이어짐 표기 — 이어지는 기록 확인'));
+    }
+    // A stem followed by a branch of the other parity (甲丑) is not a real
+    // sexagenary year: one of the two glyphs was very likely misread.
+    for (final date in [person.birthDateLunar, person.deathDateLunar,
+        person.spouseBirth, person.spouseDeath]) {
+      final text = (date ?? '').replaceAll(_space, '');
+      if (text.length >= 2 && '甲乙丙丁戊己庚辛壬癸'.contains(text[0]) &&
+          '子丑寅卯辰巳午未申酉戌亥'.contains(text[1]) &&
+          JokboReading.ganzhiYear(text) == null) {
+        flags.add(ReviewFlag('invalid_ganzhi',
+            '있을 수 없는 간지 ${text.substring(0, 2)} — 두 글자 중 하나의 판독 확인'));
+        break;
+      }
     }
     if ((person.rawText ?? '').trim().isEmpty) {
       flags.add(const ReviewFlag('no_source', '원문 근거 없음 — 직접 입력 내용 확인'));

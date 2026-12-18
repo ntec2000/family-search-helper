@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/person.dart';
+import '../services/jokbo_reading.dart';
 import '../services/db_service.dart';
 import '../services/hanja_dict.dart';
 import '../services/romanizer.dart';
@@ -241,9 +242,9 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
                       child: _row(_sega, '世 (세)', keyboard: TextInputType.number)),
                 ]),
                 _section('출생·사망 정보'),
-                _row(_birth, '출생일 (추정 시 "대략 ○○○○")'),
+                _row(_birth, '출생일 (추정 시 "대략 ○○○○")', annotate: true),
                 _row(_birthPlace, '출생지 (모르면 비워두기)'),
-                _row(_death, '사망일 (추정 가능 시 "대략 ○○○○")'),
+                _row(_death, '사망일 (추정 가능 시 "대략 ○○○○")', annotate: true),
                 _row(_deathPlace, '사망지 (모르면 비워두기)'),
                 _row(_burial, '매장지 (墓)', annotate: true),
                 _section('가족 정보'),
@@ -382,6 +383,10 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
 
   String? _hangulHelper(String text) {
     if (text.trim().isEmpty) return null;
+    // Dates and grave orientation get a plain-Korean reading; the field
+    // keeps the source text as written.
+    final reading = JokboReading.any(text);
+    if (reading != null) return '풀이: $reading';
     final h = HanjaDict.instance.toHangul(text);
     if (h == text) return null;
     return '한글음: $h';

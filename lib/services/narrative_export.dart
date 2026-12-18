@@ -1,6 +1,7 @@
 import '../models/person.dart';
 import 'genealogy.dart';
 import 'hanja_dict.dart';
+import 'jokbo_reading.dart';
 import 'spouse_parent_text.dart';
 import 'unknown_spouse_name.dart';
 
@@ -41,8 +42,14 @@ class NarrativeExport {
     return surname.isNotEmpty && !hangul.startsWith(surname) ? '$surname$hangul' : hangul;
   }
 
+  /// The source text with a plain-Korean reading beside it when one applies.
+  static String _read(String text) {
+    final reading = JokboReading.any(text);
+    return reading == null || reading == text ? text : '$text (풀이: $reading)';
+  }
+
   static String _lifeLine(String? birth, String? death) {
-    final b = _t(birth), d = _t(death);
+    final b = _read(_t(birth)), d = _read(_t(death));
     if (b.isEmpty && d.isEmpty) return '출생 · 사망: 정보 미상';
     return '출생 · 사망: ${b.isEmpty ? '출생 정보 미상' : b} · '
         '${d.isEmpty ? '사망 정보 미상' : d}';
@@ -98,7 +105,7 @@ class NarrativeExport {
     if (!female || _t(p.burialPlace).isNotEmpty) {
       final orientation = _t(p.burialOrientation);
       buf.writeln('매장지: ${_t(p.burialPlace).isEmpty ? '기록 없음'
-          : '${_t(p.burialPlace)}${orientation.isEmpty ? '' : ' $orientation'}'}');
+          : _read('${_t(p.burialPlace)}${orientation.isEmpty ? '' : ' $orientation'}')}');
     }
     if (father == null && _t(p.relation).isNotEmpty) buf.writeln(_t(p.relation));
     final notes = [

@@ -47,7 +47,7 @@ void main() {
     expect(text, contains('처의 아버지(장인) 이름: 변국성(邊國聖) / 부인이름: 변국성(邊國聖)의 부인'));
     expect(text, contains('할아버지(장인의 아버지) 이름: 변동지(邊同知)'));
     expect(text, contains('처의 외할아버지 이름: 文化柳承春'));
-    expect(text, contains('출생 · 사망: 壬戌生 · 사망 정보 미상'));
+    expect(text, contains('출생 · 사망: 壬戌生 (풀이: 임술년 출생) · 사망 정보 미상'));
   });
 
   test('이름 없는 딸에게 이름을 만들지 않고 남편만 적는다', () {
