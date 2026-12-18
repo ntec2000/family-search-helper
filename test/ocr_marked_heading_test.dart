@@ -85,6 +85,9 @@ void main() {
       expect(OcrService.applyStructuredHeading('子格', '子各'), isNull);
       expect(OcrService.applyStructuredHeading('子 對吉', '子炳吉'), isNull);
       expect(OcrService.applyStructuredHeading('說', null), isNull);
+      // 표시 없이 같은 길이의 이름을 이미 읽었고 한 글자 이상 같으면
+      // 첫 판독 이름을 그대로 두고 빠진 표시만 붙인다.
+      expect(OcrService.applyStructuredHeading('『炳直=生', '子對直'), '子炳直=生');
     });
   });
 }

@@ -53,4 +53,33 @@ void main() {
     expect(genealogyOcrColumns(bytes(image)), hasLength(2));
   });
 
+
+  test('a heading column split down the middle of its glyphs is joined', () {
+    final image = img.Image(width: 400, height: 400);
+    img.fill(image, color: img.ColorRgb8(255, 255, 255));
+    // A full heading column, 80 wide, with two large glyphs.
+    ink(image, 40, 100, 119, 165);
+    ink(image, 40, 180, 119, 245);
+    // The same kind of column split into two narrow halves at a 6px gap.
+    for (final y in [100, 180]) {
+      ink(image, 200, y, 236, y + 62);
+      ink(image, 243, y + 3, 279, y + 60);
+    }
+    // A separate, small-glyph note column further right.
+    ink(image, 330, 40, 345, 70);
+    ink(image, 330, 80, 345, 110);
+    expect(genealogyOcrColumns(bytes(image)), hasLength(3));
+  });
+
+  test('narrow small-text columns beside a heading stay separate', () {
+    final image = img.Image(width: 400, height: 400);
+    img.fill(image, color: img.ColorRgb8(255, 255, 255));
+    ink(image, 40, 100, 119, 165);
+    ink(image, 40, 180, 119, 245);
+    for (final y in [100, 140]) {
+      ink(image, 200, y, 224, y + 30);
+      ink(image, 231, y, 255, y + 30);
+    }
+    expect(genealogyOcrColumns(bytes(image)), hasLength(3));
+  });
 }

@@ -358,6 +358,16 @@ class OcrService {
     if (candidate == null || !lacksHeadingName(first)) return null;
     // The heading's own leading marker is not a detail marker.
     final body = first.replaceFirst(RegExp(r'^[\s|｜·,，:：;；~～_＿=＝『』「」]*[子女男]?'), '');
+    // A first pass that already read a name of the same length, agreeing on
+    // at least one glyph, keeps its own name; only the marker it missed is
+    // taken from the glyph-checked view.
+    final lead = RegExp(r'^\s*([一-鿿]+)').firstMatch(body)?.group(1) ?? '';
+    final name = candidate.substring(1);
+    if (lead.length == name.length) {
+      for (var k = 0; k < name.length; k++) {
+        if (lead[k] == name[k]) return '${candidate[0]}${body.trimLeft()}';
+      }
+    }
     if (!_detailMarker.hasMatch(body)) return candidate;
     return '$candidate\n$first';
   }

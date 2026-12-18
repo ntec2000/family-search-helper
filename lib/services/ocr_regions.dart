@@ -123,6 +123,7 @@ List<Uint8List> genealogyOcrColumns(Uint8List bytes) {
     }
   }
   _joinHeadingFragments(image, spans);
+  _joinSplitGlyphColumns(image, spans);
   if (spans.length < 2 || spans.length > 80) return [];
   final columns = <Uint8List>[];
   for (var i = spans.length - 1; i >= 0; i--) {
@@ -143,6 +144,86 @@ List<Uint8List> genealogyOcrColumns(Uint8List bytes) {
   return columns;
 }
 
+
+/// One heading column can split in two at the gap inside glyphs such as
+/// 炳 (火|丙) or 烈 (歹|刂). Join two adjacent spans only when both are narrow
+/// compared with the widest column of the row, together they are no wider
+/// than about one column, the gap is small, and at least two glyph-sized ink
+/// runs line up across them. Half-width note columns hold small glyphs and
+/// do not meet the glyph-size condition.
+void _joinSplitGlyphColumns(img.Image image, List<(int, int)> spans) {
+  if (spans.length < 3) return;
+  final widest = spans.fold<int>(0, (value, span) {
+    final width = span.$2 - span.$1 + 1;
+    return width > value ? width : value;
+  });
+  final top = (image.height * .03).ceil();
+  final bottom = (image.height * .97).floor();
+  List<(int, int)> runs((int, int) span) {
+    final output = <(int, int)>[];
+    int? start;
+    var last = 0;
+    for (var y = top; y < bottom; y++) {
+      var dark = 0;
+      for (var x = span.$1; x <= span.$2 && dark < 2; x++) {
+        if (img.getLuminance(image.getPixel(x, y)) < 180) dark++;
+      }
+      if (dark < 2) continue;
+      if (start != null && y - last > 4) {
+        output.add((start, last));
+        start = null;
+      }
+      start ??= y;
+      last = y;
+    }
+    if (start != null) output.add((start, last));
+    return output;
+  }
+  bool glyphSized((int, int) run) {
+    final height = run.$2 - run.$1 + 1;
+    return height >= widest * .5 && height <= widest * 1.3;
+  }
+  // The largest glyph of the row: split heading glyphs are as tall as the
+  // row's large heading glyphs, while note columns hold much smaller ones.
+  var largest = 0;
+  for (final span in spans) {
+    for (final run in runs(span).where(glyphSized)) {
+      final height = run.$2 - run.$1 + 1;
+      if (height > largest) largest = height;
+    }
+  }
+  for (var i = 0; i + 1 < spans.length; i++) {
+    final left = spans[i];
+    final right = spans[i + 1];
+    final gap = right.$1 - left.$2 - 1;
+    if (left.$2 - left.$1 + 1 > widest * .6 ||
+        right.$2 - right.$1 + 1 > widest * .6 ||
+        right.$2 - left.$1 + 1 > widest * 1.2 ||
+        gap > widest * .15) {
+      continue;
+    }
+    final a = runs(left).where(glyphSized).toList();
+    final b = runs(right).where(glyphSized).toList();
+    var aligned = 0;
+    var large = false;
+    for (final ra in a) {
+      for (final rb in b) {
+        final ha = ra.$2 - ra.$1 + 1;
+        final hb = rb.$2 - rb.$1 + 1;
+        final small = ha < hb ? ha : hb;
+        final overlap = (ra.$2 < rb.$2 ? ra.$2 : rb.$2) -
+            (ra.$1 > rb.$1 ? ra.$1 : rb.$1) + 1;
+        if (overlap < small * .75) continue;
+        aligned++;
+        if (small >= largest * .75) large = true;
+      }
+    }
+    if (aligned >= 2 && large) {
+      spans[i] = (left.$1, right.$2);
+      spans.removeAt(i + 1);
+    }
+  }
+}
 
 typedef _InkRun = ({int top, int bottom, int inkRows});
 
