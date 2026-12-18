@@ -319,7 +319,6 @@ List<img.Image>? _headingGlyphs(Uint8List bytes) {
     if (selected.length > 5) return null;
   }
   if (selected.length < 2) return null;
-  if (selected.length < 2) return null;
   return [for (final run in selected)
     img.copyCrop(image, x: run.left, y: run.top,
         width: run.right - run.left + 1, height: run.bottom - run.top + 1)];
@@ -337,7 +336,10 @@ img.Image _fit64(img.Image glyph) {
 /// This is a second OCR view, never a replacement for the source image.
 Uint8List? genealogyOcrNameStrip(Uint8List bytes) {
   final glyphs = _headingGlyphs(bytes);
-  if (glyphs == null) return null;
+  return glyphs == null ? null : _stackStrip(glyphs);
+}
+
+Uint8List _stackStrip(List<img.Image> glyphs) {
   final strip = img.Image(width: glyphs.length * 80 + 24, height: 88);
   img.fill(strip, color: img.ColorRgb8(255, 255, 255));
   for (var i = 0; i < glyphs.length; i++) {
@@ -354,7 +356,10 @@ Uint8List? genealogyOcrNameStrip(Uint8List bytes) {
 /// readings beside the name are left out. A review view, never a replacement.
 Uint8List? genealogyOcrNameColumn(Uint8List bytes) {
   final glyphs = _headingGlyphs(bytes);
-  if (glyphs == null) return null;
+  return glyphs == null ? null : _stackColumn(glyphs);
+}
+
+Uint8List _stackColumn(List<img.Image> glyphs) {
   final column = img.Image(width: 100, height: glyphs.length * 84 + 24);
   img.fill(column, color: img.ColorRgb8(255, 255, 255));
   for (var i = 0; i < glyphs.length; i++) {
@@ -364,4 +369,149 @@ Uint8List? genealogyOcrNameColumn(Uint8List bytes) {
         dstY: 12 + i * 84 + 8 + (64 - resized.height) ~/ 2);
   }
   return Uint8List.fromList(img.encodePng(column));
+}
+
+/// A heading view that keeps the small marker row (e.g. 「子 四」 printed side by
+/// side above the name) as separate glyphs, followed by the large name glyphs.
+/// [markers] and [names] give how many glyphs of each kind the view holds, so
+/// an OCR reading can be checked glyph for glyph. Review view only.
+typedef GenealogyHeadingView = ({Uint8List image, int markers, int names,
+    Uint8List? namesImage});
+
+({List<img.Image> markers, List<img.Image> names})? _markedHeadingGlyphs(
+    Uint8List bytes) {
+  final image = img.decodeImage(bytes);
+  if (image == null) throw const FormatException('열 이미지를 해독할 수 없습니다.');
+  if (image.width <= 24 || image.height <= 24) return null;
+  bool ink(int x, int y) => img.getLuminance(image.getPixel(x, y)) < 180;
+  final runs = <_Glyph>[];
+  final gap = (image.height * .008).round().clamp(2, 5);
+  int? top;
+  var last = 0;
+  var left = image.width;
+  var right = 0;
+  void finish() {
+    if (top != null && last - top! + 1 >= 6 &&
+        last - top! + 1 <= image.height * .5) {
+      runs.add((top: top!, bottom: last, left: left, right: right));
+    }
+    top = null;
+    left = image.width;
+    right = 0;
+  }
+  for (var y = 12; y < image.height - 12; y++) {
+    var count = 0;
+    var rowLeft = image.width;
+    var rowRight = 0;
+    for (var x = 12; x < image.width - 12; x++) {
+      if (!ink(x, y)) continue;
+      count++;
+      if (x < rowLeft) rowLeft = x;
+      if (x > rowRight) rowRight = x;
+    }
+    if (count < 2) continue;
+    if (top != null && y - last > gap + 1) finish();
+    top ??= y;
+    last = y;
+    if (rowLeft < left) left = rowLeft;
+    if (rowRight > right) right = rowRight;
+  }
+  finish();
+  if (runs.length < 2) return null;
+  final largest = runs.fold<int>(0, (value, run) {
+    final height = run.bottom - run.top + 1;
+    return height > value ? height : value;
+  });
+  bool large(_Glyph run) => run.bottom - run.top + 1 >= largest * .65;
+  // The marker row must be the first ink at the top, small, and directly
+  // followed by the large name glyphs.
+  if (large(runs.first) || !large(runs[1])) return null;
+  final row = runs.first;
+  final rowHeight = row.bottom - row.top + 1;
+  if (rowHeight < largest * .3) return null;
+  final names = <_Glyph>[];
+  for (final run in runs.skip(1)) {
+    if (!large(run)) break;
+    final height = run.bottom - run.top + 1;
+    final width = run.right - run.left + 1;
+    if (width < height * .3 || width > height * 1.7) return null;
+    names.add(run);
+    if (names.length > 4) return null;
+  }
+  // A printed Korean reading stacked under the name can be as tall as a
+  // name glyph but is far narrower; stop at the first such run.
+  final widest = names.fold<int>(0, (value, run) {
+    final width = run.right - run.left + 1;
+    return width > value ? width : value;
+  });
+  final kept = names.takeWhile((run) => run.right - run.left + 1 >= widest * .6)
+      .toList();
+  names
+    ..clear()
+    ..addAll(kept);
+  if (names.isEmpty) return null;
+  // Han glyphs are roughly square. A much narrower glyph is a fragment, such
+  // as a glyph cut by the column boundary, or a small note.
+  for (final run in names) {
+    if (run.right - run.left + 1 < (run.bottom - run.top + 1) * .75) return null;
+  }
+  // Split the marker row horizontally into glyphs.
+  final markers = <_Glyph>[];
+  final xGap = (rowHeight * .15).round().clamp(2, 6);
+  int? start;
+  var end = 0;
+  void close() {
+    if (start != null && end - start! + 1 >= 3) {
+      var gTop = row.bottom;
+      var gBottom = row.top;
+      for (var y = row.top; y <= row.bottom; y++) {
+        for (var x = start!; x <= end; x++) {
+          if (!ink(x, y)) continue;
+          if (y < gTop) gTop = y;
+          if (y > gBottom) gBottom = y;
+          break;
+        }
+      }
+      markers.add((top: gTop, bottom: gBottom, left: start!, right: end));
+    }
+    start = null;
+  }
+  for (var x = row.left; x <= row.right; x++) {
+    var hit = false;
+    for (var y = row.top; y <= row.bottom && !hit; y++) {
+      hit = ink(x, y);
+    }
+    if (!hit) continue;
+    if (start != null && x - end > xGap) close();
+    start ??= x;
+    end = x;
+  }
+  close();
+  if (markers.isEmpty || markers.length > 3) return null;
+  for (final glyph in markers) {
+    final width = glyph.right - glyph.left + 1;
+    // A glyph much wider than the row is tall is a rule line, not a marker.
+    if (width > rowHeight * 1.7) return null;
+  }
+  img.Image crop(_Glyph g) => img.copyCrop(image, x: g.left, y: g.top,
+      width: g.right - g.left + 1, height: g.bottom - g.top + 1);
+  return (markers: markers.map(crop).toList(), names: names.map(crop).toList());
+}
+
+/// Marker-row glyphs then name glyphs, stacked as one vertical column.
+GenealogyHeadingView? genealogyOcrHeadingColumn(Uint8List bytes) {
+  final parts = _markedHeadingGlyphs(bytes);
+  if (parts == null) return null;
+  return (image: _stackColumn([...parts.markers, ...parts.names]),
+      markers: parts.markers.length, names: parts.names.length,
+      namesImage: parts.names.length < 2 ? null : _stackColumn(parts.names));
+}
+
+/// The same glyphs laid out as one horizontal line, for ML Kit.
+GenealogyHeadingView? genealogyOcrHeadingStrip(Uint8List bytes) {
+  final parts = _markedHeadingGlyphs(bytes);
+  if (parts == null) return null;
+  return (image: _stackStrip([...parts.markers, ...parts.names]),
+      markers: parts.markers.length, names: parts.names.length,
+      namesImage: parts.names.length < 2 ? null : _stackStrip(parts.names));
 }

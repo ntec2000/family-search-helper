@@ -92,7 +92,8 @@ class OcrService {
     final rawColumns = <String>[];
     final generationLabels = <String?>[];
     final headingAlternatives = <String>[];
-    var nameRetriesLeft = kIsWeb ? 6 : 10;
+    // Retry views are small single-column images, so web uses the same budget.
+    var nameRetriesLeft = 10;
     await readRowsInOrder(regions.length, (i) async {
       final row = regions[i];
       onProgress?.call('세대 구획 ${i + 1}/${regions.length} 한자 인식 중...');
@@ -112,6 +113,38 @@ class OcrService {
           for (final j in retryIndices) {
             nameRetriesLeft--;
             try {
+              // First try a view that keeps the small marker row (子 二) as
+              // separate glyphs, so the reading can be checked glyph for glyph.
+              final marked = await compute(
+                  kIsWeb ? genealogyOcrHeadingColumn : genealogyOcrHeadingStrip,
+                  columns[j]);
+              if (marked != null) {
+                final retry = await recognize(
+                    await storeImageBytes(marked.image, extension: 'png'),
+                    singleColumn: kIsWeb, horizontalLine: !kIsWeb);
+                if (retry.text.trim().isNotEmpty) {
+                  rawColumns.add('[구획 ${i + 1} · 열 ${j + 1} 인명 재판독] ${retry.text.trim()}');
+                }
+                final review = structuredHeadingCandidate(
+                    retry.text, marked.markers, marked.names);
+                if (review != null && !headingAlternatives.contains(review)) {
+                  headingAlternatives.add(review);
+                }
+                // A multi-glyph name must read the same without the marker row;
+                // a disagreement stays a review alternative only.
+                var agreed = review != null;
+                if (review != null && marked.namesImage != null) {
+                  final names = await recognize(
+                      await storeImageBytes(marked.namesImage!, extension: 'png'),
+                      singleColumn: kIsWeb, horizontalLine: !kIsWeb);
+                  agreed = namesAgree(review, names.text);
+                }
+                final candidate = !agreed ? null :
+                    applyStructuredHeading(columnTexts[j], review) ??
+                    dropReadingSuffix(columnTexts[j], review!);
+                if (candidate != null) columnTexts[j] = candidate;
+                continue;
+              }
               // Web Tesseract uses a vertical model, so restack the large
               // glyphs as a column; ML Kit reads them as a horizontal line.
               final strip = await compute(
@@ -206,7 +239,7 @@ class OcrService {
       {required bool heading, required bool startsLow}) {
     if (startsLow || raw.trim().isEmpty) return null;
     var normalized = joinFragmentedHeadingLines(raw)
-        .replaceFirst(RegExp(r'^[\s|｜·,，:：;；]+'), '');
+        .replaceFirst(RegExp(r'^[\s|｜·,，:：;；~～_＿=＝『』「」]+'), '');
     normalized = normalized.replaceFirstMapped(
         RegExp(r'^([子女男])\s*([一二三四五六七八九十]+)\s+([一-鿿]{1,3})(?=\s|$)'),
         (match) => _detailMarker.hasMatch(match[3]!)
@@ -280,6 +313,53 @@ class OcrService {
     final marker = RegExp(r'^\s*([子女男])').firstMatch(first)?.group(1);
     if (marker == null || !RegExp(r'^[一-鿿]{1,4}$').hasMatch(compact)) return null;
     return reviewHeadingCandidate('$marker$compact');
+  }
+
+  /// Reads a marker-row heading view glyph for glyph: the reading must hold
+  /// exactly [markers] + [names] Han characters, start with 子/女/男, and any
+  /// other marker-row glyph must be a numeral (birth-order ordinal). Returns
+  /// the marker plus the name, or null. It never guesses a missing glyph.
+  static String? structuredHeadingCandidate(String retry, int markers, int names) {
+    if (markers < 1 || names < 1) return null;
+    final compact = retry.replaceAll(RegExp(r'[^一-鿿]'), '');
+    if (compact.length != markers + names) return null;
+    final row = compact.substring(0, markers);
+    if (!RegExp(r'^[子女男][一二三四五六七八九十]*$').hasMatch(row)) return null;
+    return reviewHeadingCandidate('${row[0]}${compact.substring(markers)}');
+  }
+
+  /// The name glyphs read alone must agree with the marker-row reading on the
+  /// same number of glyphs and on at least half of them, position by
+  /// position. Two views that disagree on most glyphs change nothing.
+  static bool namesAgree(String review, String namesRetry) {
+    final name = review.substring(1);
+    final alone = namesRetry.replaceAll(RegExp(r'[^一-鿿]'), '');
+    if (alone.length != name.length) return false;
+    var same = 0;
+    for (var k = 0; k < name.length; k++) {
+      if (name[k] == alone[k]) same++;
+    }
+    return same * 2 >= name.length;
+  }
+
+  /// True when the first pass of a column holds no 子/女/男 + name heading.
+  static bool lacksHeadingName(String first) {
+    final normalized = first.replaceFirst(RegExp(r'^[\s|｜·,，:：;；~～_＿=＝『』「」]+'), '');
+    final match = RegExp(r'^([子女男])\s*[一二三四五六七八九十]*\s*([一-鿿]+)')
+        .firstMatch(normalized);
+    return match == null || _detailMarker.hasMatch(match[2]!.substring(0, 1));
+  }
+
+  /// Use a glyph-checked heading only where the first pass found none. A first
+  /// pass without detail markers was a misreading of the same heading glyphs
+  /// and is replaced; otherwise the heading is added as its own first line.
+  /// The first pass always stays in the raw OCR record.
+  static String? applyStructuredHeading(String first, String? candidate) {
+    if (candidate == null || !lacksHeadingName(first)) return null;
+    // The heading's own leading marker is not a detail marker.
+    final body = first.replaceFirst(RegExp(r'^[\s|｜·,，:：;；~～_＿=＝『』「」]*[子女男]?'), '');
+    if (!_detailMarker.hasMatch(body)) return candidate;
+    return '$candidate\n$first';
   }
 
   /// Only restore missing text. Keep already recognized names unchanged.
