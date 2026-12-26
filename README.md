@@ -27,6 +27,7 @@
 | 7 | ✏️ OCR 후보 수정 | 한자 다중 후보 선택 | ❌ |
 | 8 | 💾 SQLite 로컬 저장 | 영구 보존 | ❌ |
 | 9 | 📤 GEDCOM 5.5.1 내보내기 | FamilySearch 등 호환 | ❌ |
+| 9-1 | 📋 이름 목록 CSV | 추출 이름·생졸·배우자 표 내보내기 | ❌ |
 | 10 | ☁️ FamilySearch.org 직접 동기화 | OAuth 로그인 (선택) | ✅ 로그인 필요 |
 
 ## FamilySearch 연동 방식
