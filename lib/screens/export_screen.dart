@@ -85,6 +85,12 @@ class _State extends State<ExportScreen> {
           buf.writeln('  사위      : ${np.singleHangul}의 남편 (이름 미상)   [지역: ${p.spouseBongwan}人]');
         }
         if ((p.note ?? '').isNotEmpty) buf.writeln('  특이사항  : ${p.note}');
+      if (p.reviewFlags.isNotEmpty) {
+        buf.writeln('  확인 필요 : ${p.reviewFlags.join(', ')}');
+      }
+        if (p.reviewFlags.isNotEmpty) {
+          buf.writeln('  확인 필요 : ${p.reviewFlags.join(', ')}');
+        }
         buf.writeln();
         continue;
       }
@@ -157,6 +163,9 @@ class _State extends State<ExportScreen> {
       if (p.inLawsNote != null) buf.writeln('  사돈      : ${p.inLawsNote}');
       if (p.inLawsSpouseNote != null) buf.writeln('  사돈부인  : ${p.inLawsSpouseNote}');
       if ((p.note ?? '').isNotEmpty) buf.writeln('  특이사항  : ${p.note}');
+      if (p.reviewFlags.isNotEmpty) {
+        buf.writeln('  확인 필요 : ${p.reviewFlags.join(', ')}');
+      }
       if ((p.reasonStatement ?? '').isNotEmpty) {
         buf.writeln('  근거      : ${p.reasonStatement}');
       }

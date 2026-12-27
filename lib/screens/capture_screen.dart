@@ -33,16 +33,40 @@ Uint8List _processImageBytes(Uint8List bytes) {
   if (w > 2400) {
     work = img.copyResize(work,
         width: 2400, interpolation: img.Interpolation.linear);
+  } else if (w > 0 && w < 1200) {
+    // v3.2 — 작은 사진은 2배로 키워 글자 획을 또렷하게 한다.
+    // (너무 작은 입력은 ML Kit이 획을 뭉개 인식하는 경우가 많다)
+    work = img.copyResize(work,
+        width: w * 2, interpolation: img.Interpolation.cubic);
   }
   try {
     work = img.grayscale(work);
     // v3.1 — 대비 스트레칭: 흐린 인쇄·사진의 밝기 범위를 0~255로 펴서
     // 글자와 배경의 구분을 또렷하게 한다(OCR 정확도 향상).
-    var lo = 255, hi = 0;
+    // v3.2 — 극단값(먼지·반사광) 한 점에 끌려가지 않게 밝기 히스토그램의
+    // 아래·위 0.5% 지점을 기준으로 편다.
+    final hist = List<int>.filled(256, 0);
+    var total = 0;
     for (final px in work) {
-      final v = px.r.toInt();
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
+      hist[px.r.toInt().clamp(0, 255)]++;
+      total++;
+    }
+    var lo = 0, hi = 255, acc = 0;
+    final cut = total ~/ 200; // 0.5%
+    for (var i = 0; i < 256; i++) {
+      acc += hist[i];
+      if (acc > cut) {
+        lo = i;
+        break;
+      }
+    }
+    acc = 0;
+    for (var i = 255; i >= 0; i--) {
+      acc += hist[i];
+      if (acc > cut) {
+        hi = i;
+        break;
+      }
     }
     if (hi > lo && (lo > 8 || hi < 247)) {
       final scale = 255.0 / (hi - lo);
@@ -53,8 +77,11 @@ Uint8List _processImageBytes(Uint8List bytes) {
         px.b = v;
       }
     }
+    // v3.2 — 가벼운 샤프닝으로 획 경계를 살린다(과하면 잡음이 늘므로 약하게).
+    work = img.convolution(work,
+        filter: const [0, -1, 0, -1, 5, -1, 0, -1, 0], div: 1);
   } catch (_) {}
-  return Uint8List.fromList(img.encodeJpg(work, quality: 88));
+  return Uint8List.fromList(img.encodeJpg(work, quality: 92));
 }
 
 class CaptureScreen extends StatefulWidget {

@@ -67,6 +67,10 @@ class Person {
   // v2.6 — 아버지와의 가족관계 (예: 첫째아들, 둘째아들, 첫째딸, 둘째딸)
   String? relation;
 
+  // v3.2 — 확인 필요 사유 목록. 확실하지 않은 해석은 비워 두고
+  // 이유를 여기에 남긴다(추측 금지, 원문은 rawText에 보존).
+  List<String> reviewFlags;
+
   // 메타
   String? sourceImagePath;
   String? rawText;
@@ -119,11 +123,13 @@ class Person {
     this.reasonStatement,
     this.note,
     this.relation,
+    List<String>? reviewFlags,
     this.sourceImagePath,
     this.rawText,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : childrenIds = childrenIds ?? [],
+  })  : reviewFlags = reviewFlags ?? [],
+        childrenIds = childrenIds ?? [],
         sonsInLawIds = sonsInLawIds ?? [],
         inLawsIds = inLawsIds ?? [],
         createdAt = createdAt ?? DateTime.now(),
@@ -175,6 +181,7 @@ class Person {
         'reason_statement': reasonStatement,
         'note': note,
         'relation': relation,
+        'review_flags': jsonEncode(reviewFlags),
         'source_image_path': sourceImagePath,
         'raw_text': rawText,
         'created_at': createdAt.toIso8601String(),
@@ -233,6 +240,9 @@ class Person {
         reasonStatement: m['reason_statement'],
         note: m['note'],
         relation: m['relation'],
+        reviewFlags: m['review_flags'] != null
+            ? List<String>.from(jsonDecode(m['review_flags']))
+            : [],
         sourceImagePath: m['source_image_path'],
         rawText: m['raw_text'],
         createdAt: DateTime.parse(m['created_at']),

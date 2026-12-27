@@ -15,7 +15,7 @@ class DbService {
     final path = p.join(dir.path, 'family_search.db');
     _db = await openDatabase(
       path,
-      version: 7,
+      version: 8,
       onCreate: (db, v) async {
         await db.execute('''
           CREATE TABLE persons (
@@ -36,7 +36,7 @@ class DbService {
             children_ids TEXT, sons_in_law_ids TEXT, in_laws_ids TEXT,
             children_note TEXT, sons_in_law_note TEXT, in_laws_note TEXT,
             in_laws_spouse_note TEXT, reason_statement TEXT, note TEXT,
-            relation TEXT,
+            relation TEXT, review_flags TEXT,
             source_image_path TEXT, raw_text TEXT,
             created_at TEXT, updated_at TEXT
           )''');
@@ -101,6 +101,15 @@ class DbService {
           // v2.4 추가 컬럼 — 특이사항/메모(出系·양자·한글 오기 등)
           try {
             await db.execute('ALTER TABLE persons ADD COLUMN note TEXT');
+          } catch (_) {
+            // 이미 존재하면 무시
+          }
+        }
+        if (oldV < 8) {
+          // v3.2 추가 컬럼 — 확인 필요 사유 목록(JSON)
+          try {
+            await db.execute(
+                'ALTER TABLE persons ADD COLUMN review_flags TEXT');
           } catch (_) {
             // 이미 존재하면 무시
           }

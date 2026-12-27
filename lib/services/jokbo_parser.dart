@@ -4,6 +4,7 @@ import 'hanja_dict.dart';
 import 'lunar_service.dart';
 import 'ocr_text_normalizer.dart';
 import 'genealogy.dart';
+import 'jokbo_rules.dart';
 
 /// 족보 OCR 텍스트 파서.
 /// 표준 족보 표기 규칙(v2.5 체계화):
@@ -179,6 +180,71 @@ class JokboParser {
           (person.note == null || person.note!.isEmpty) ? v : '${person.note} / $v';
     }
 
+    void addFlag(String f) {
+      if (!person.reviewFlags.contains(f)) person.reviewFlags.add(f);
+    }
+
+    // 공통 표기(입양·무후·이어짐·향년·음양) — 메모로만 기록하고
+    // 관계를 자동으로 잇거나 단정하지 않는다(족보 번역 규칙).
+    void applyCommonMarkers() {
+      // 세(世): 명시 표기(○○世)만 세대로 인정한다.
+      final segaM =
+          RegExp(r'([0-9]+|[一二三四五六七八九十百]+)\s*世').firstMatch(t);
+      if (segaM != null) {
+        final n = JokboRules.hanjaNumber(segaM.group(1)!);
+        if (n != null) person.sega = n;
+      }
+      if (person.sega == null) addFlag(ReviewFlag.missingSega);
+
+      // 입양·출계: 出系/出后/出繼/系子/繼子/生父 — 메모+확인 필요만.
+      for (final kw in const ['出后', '出繼', '繼子', '系子', '生父', '養子']) {
+        if (t.contains(kw)) {
+          addNote('$kw 표기 — 입양·출계 관계는 사람이 원문으로 확인');
+          addFlag(ReviewFlag.adoption);
+        }
+      }
+      // 무후: 자녀 없음으로 단정하지 않는다.
+      for (final kw in const ['無后', '無嗣', '無子', '絶嗣']) {
+        if (t.contains(kw)) {
+          addNote('$kw 표기 — 후사 없음으로 단정하지 않음(원문 보존)');
+          addFlag(ReviewFlag.noSuccessor);
+        }
+      }
+      // 이어지는 기록: 見上/未單/下續/續載 등.
+      for (final kw in const ['見上', '未單', '下續', '續載', '見下']) {
+        if (t.contains(kw)) {
+          addNote('$kw 표기 — 앞뒤 면의 이어지는 기록 확인');
+          addFlag(ReviewFlag.continuation);
+        }
+      }
+      // 향년(享年○○歲): 메모로 보존(생몰 연도를 역산해 단정하지 않음).
+      final age = RegExp(r'享年\s*([一二三四五六七八九十百廿念卅]{1,4})\s*[歲歳]')
+          .firstMatch(t);
+      if (age != null) {
+        final n = JokboRules.hanjaNumber(age.group(1)!);
+        addNote('享年 ${age.group(1)}歲${n != null ? ' ($n세)' : ''}');
+      }
+      // 음력/양력 구분 표기(陰·陽)가 날짜 근처에 있으면 메모로 보존.
+      if (RegExp(r'[陰陽]\s*[一-鿿]{0,6}[生卒忌]').hasMatch(t)) {
+        addNote('陰/陽 날짜 구분 표기 있음 — 음력·양력 구분 원문 확인');
+      }
+      // 네모(□) 표기: 글자를 읽지 못한 자리이므로 원문 보존+확인 필요.
+      if (t.contains('□')) {
+        addNote('□ 표기 — 읽지 못한 글자 자리, 원본 사진 확인');
+        addFlag(ReviewFlag.missingName);
+      }
+      // 묘 관련: 합폄·각장·묘상동.
+      for (final entry in const {
+        '合窆': '합폄(부부 합장)',
+        '合葬': '합장',
+        '各葬': '각장(따로 매장)',
+        '墓上同': '묘상동(같은 묘역)',
+        '祔葬': '부장(조상 묘 곁에 매장)',
+      }.entries) {
+        if (t.contains(entry.key)) addNote('${entry.key} — ${entry.value}');
+      }
+    }
+
     // 성별 + (차례) + 이름: 子/女 [차례한자] 이름(한자 1~3자)
     // 子/男=아들, 女=딸 + (차례) + 이름(한자 1~3자)
     final nameMatch =
@@ -220,33 +286,88 @@ class JokboParser {
       person.nameHanja = '';
       person.nameHangul = '';
       final body = t.replaceFirst(RegExp(r'^女\s*[一二三四五六七八九十]?\s*'), '');
-      final bgM = RegExp(r'([一-鿿]{2,3})人').firstMatch(body);
-      String husband;
-      if (bgM != null) {
-        person.spouseBongwan = bgM.group(1); // 사위 본관 (安東·金海·全州 등)
-        final pre = body.substring(0, bgM.start); // 본관 앞쪽 = 사위 이름
-        husband = RegExp(r'[一-鿿]+').allMatches(pre).map((m) => m.group(0)!).join();
-      } else {
-        husband = RegExp(r'[一-鿿]+').allMatches(body).map((m) => m.group(0)!).join();
+      // 딸 본인 이름 + 夫 + 남편 표기(女○○夫○○): 딸 이름을 보존한다.
+      // 단, 女夫로 시작하면 사위로 단정하지 않고 확인 필요로 둔다.
+      final ownName = RegExp(r'^([一-鿿]{1,3})\s*夫\s*([一-鿿]{2,4})')
+          .firstMatch(body);
+      if (body.startsWith('女夫') || body.startsWith('夫')) {
+        addFlag(ReviewFlag.ambiguousDaughter);
+        addNote('女夫 표기 — 사위로 단정하지 않음(원문 보존)');
+      } else if (ownName != null) {
+        person.nameHanja = ownName.group(1)!;
+        person.nameHangul = dict.toHangul(person.nameHanja);
+        person.spouseHanja = ownName.group(2);
+        person.spouseHangul = dict.toHangul(ownName.group(2)!);
+        addNote('딸 본인 이름 표기 있음: ${person.nameHanja}');
       }
-      if (husband.length > 4) husband = husband.substring(0, 4);
-      person.spouseHanja = husband.isEmpty ? null : husband;
-      person.spouseHangul = husband.isEmpty ? null : dict.toHangul(husband);
+      if (person.spouseHanja == null &&
+          !person.reviewFlags.contains(ReviewFlag.ambiguousDaughter)) {
+        // 사위 본관은 보통 두 글자+人(安東人·金海人). 공백 없는 OCR에서도
+        // 이름 끝 글자를 본관으로 잘못 잡지 않게 마지막 매치를 쓴다.
+        final bgMatches = RegExp(r'([一-鿿]{2})人').allMatches(body).toList();
+        final bgM = bgMatches.isEmpty ? null : bgMatches.last;
+        String husband;
+        if (bgM != null) {
+          person.spouseBongwan = bgM.group(1); // 사위 본관 (安東·金海·全州 등)
+          final pre = body.substring(0, bgM.start); // 본관 앞쪽 = 사위 이름
+          husband =
+              RegExp(r'[一-鿿]+').allMatches(pre).map((m) => m.group(0)!).join();
+          // 본관 앞 글자가 세대 표기뿐이면 사위 이름 미상.
+          husband = husband.replaceAll(
+              RegExp(r'[一二三四五六七八九十百]+世'), '');
+        } else {
+          // 날짜·묘 등 구조 표기 뒤는 사위 이름이 아니다.
+          final cut = body.split(RegExp(r'[生卒歿墓忌字號]')).first;
+          husband =
+              RegExp(r'[一-鿿]+').allMatches(cut).map((m) => m.group(0)!).join();
+          husband = husband.replaceAll(
+              RegExp(r'[一二三四五六七八九十百]+世'), '');
+        }
+        if (husband.length > 4) husband = husband.substring(0, 4);
+        person.spouseHanja = husband.isEmpty ? null : husband;
+        person.spouseHangul = husband.isEmpty ? null : dict.toHangul(husband);
+      }
+      if (person.nameHanja.isEmpty) addFlag(ReviewFlag.missingName);
       // 딸의 성은 가문 성씨 상속 (이름 없음 → 내보내기에서 "○씨")
       if ((clanHanja ?? '').isNotEmpty) person.surnameHanja = clanHanja;
       if ((clanHangul ?? '').isNotEmpty) person.surnameHangul = clanHangul;
+      // 딸 본인 생졸·기일·묘도 읽는다(있을 때만).
+      final db = _matchGanzhiDate(t, '生');
+      if (db != null && db.error != null) {
+        addFlag(db.error!);
+        addNote('출생 표기 원문 보존, 해석 보류: ${db.raw}');
+      } else if (db != null) {
+        person.birthDateLunar = db.label;
+      }
+      final dd = _matchGanzhiDate(t, r'[卒歿没終]');
+      if (dd != null && dd.error != null) {
+        addFlag(dd.error!);
+        addNote('사망 표기 원문 보존, 해석 보류: ${dd.raw}');
+      } else if (dd != null) {
+        person.deathDateLunar = dd.label;
+      }
+      final dmyo = RegExp(r'墓\s*([一-鿿]{2,10})').firstMatch(t);
+      if (dmyo != null) person.burialPlace = dmyo.group(1);
+      applyCommonMarkers();
       return person;
     }
 
     // ── 아들(子, 본손) ──
     person.nameHanja = headName;
     person.nameHangul = dict.toHangul(headName);
+    // 사전에 없는 한자는 음을 지어내지 않고 원문을 남기며 확인 필요로 둔다.
+    if (dict.size > 0 &&
+        headName.runes.any((r) => !dict.contains(String.fromCharCode(r)))) {
+      addFlag(ReviewFlag.missingName);
+      addNote('사전에 없는 한자 포함: $headName (음 확인 필요)');
+    }
 
     // 出系(출계, 양자로 나감): "出系 ○○后" → 특이사항 메모
     final chulgye = RegExp(r'出\s*系\s*([一-鿿]{2,4})\s*后').firstMatch(t);
     if (chulgye != null) {
       final who = chulgye.group(1)!;
       addNote('出系 $who后 — ${dict.toHangul(who)}의 후사(後嗣)로 출계(양자)');
+      addFlag(ReviewFlag.adoption);
     }
 
     // 字 / 號 / 諡號 (본인부에서만). 字는 본명이 아닌 관례명이므로 메모에도 기록.
@@ -260,33 +381,41 @@ class JokboParser {
     final siho = RegExp(r'諡號?([一-鿿]{1,3})').firstMatch(personPart);
     if (siho != null) person.siho = siho.group(1);
 
-    // 世 (세대 번호)
-    final segaM =
-        RegExp(r'([0-9]+|[一二三四五六七八九十百]+)\s*世').firstMatch(t);
-    if (segaM != null) {
-      final n = _segaToInt(segaM.group(1)!);
-      if (n != null) person.sega = n;
-    }
-
     // 본인 출생 (干支 + 월·일 선택)
     final pb = _matchGanzhiDate(personPart, '生');
-    if (pb != null) {
+    if (pb != null && pb.error != null) {
+      addFlag(pb.error!);
+      addNote('출생 표기 원문 보존, 해석 보류: ${pb.raw}');
+    } else if (pb != null) {
       person.birthDateLunar = pb.label;
       person.birthDateSolar = _estimateBirthYear(pb.ganzhi);
     }
     // 본인 사망 (卒)
-    final pd = _matchGanzhiDate(personPart, '卒');
-    if (pd != null) {
+    final pd = _matchGanzhiDate(personPart, r'[卒歿没終]');
+    if (pd != null && pd.error != null) {
+      addFlag(pd.error!);
+      addNote('사망 표기 원문 보존, 해석 보류: ${pd.raw}');
+    } else if (pd != null) {
       person.deathDateLunar = pd.label;
       person.deathDateSolar =
           _estimateDeathYear(pd.ganzhi, person.birthDateSolar);
     }
     // 忌(기일) — 연도 미상, 월·일만
     final gi = RegExp(
-            r'忌\s*([零一二三四五六七八九十百○]{1,3}月[零一二三四五六七八九十○初廿念]{1,3}日)')
+            r'忌\s*(閏)?\s*([正冬臘腊零一二三四五六七八九十百○]{1,3}月[零一二三四五六七八九十○初廿念卅]{1,3}日)')
         .firstMatch(personPart);
     if (gi != null && person.deathDateLunar == null) {
-      person.deathDateLunar = '忌 ${gi.group(1)} (연도 미상)';
+      final md = gi.group(2)!;
+      final parts = md.split('月');
+      final month = JokboRules.monthNumber(parts[0]);
+      final day = JokboRules.dayNumber(parts[1].replaceAll('日', ''));
+      if (month == null || day == null) {
+        addFlag(ReviewFlag.invalidDate);
+        addNote('기일 표기 원문 보존, 해석 보류: 忌$md');
+      } else {
+        person.deathDateLunar =
+            '忌 ${gi.group(1) ?? ''}$md (연도 미상, 음력 $month월 $day일)';
+      }
     }
 
     // 居/籍/生於 (출생·거주지)
@@ -301,14 +430,33 @@ class JokboParser {
     // 墓 (묘 위치) — 묘 뒤 한자 덩어리(좌향·합폄 포함)
     final myo = RegExp(r'墓\s*([一-鿿]{2,10})').firstMatch(personPart);
     if (myo != null) person.burialPlace = myo.group(1);
-    // 좌향: ○坐○向 (있을 때만)
+    // 좌향: ○坐○向 (합폄 뒤에 와도 찾는다). 정반대가 아니면 해석을
+    // 비우고 원문만 보존하며 확인 필요로 표시한다(추측 금지).
     final jwa = RegExp(r'([一-鿿])坐([一-鿿])向').firstMatch(personPart);
     if (jwa != null) {
-      person.burialOrientation = '${jwa.group(1)}坐${jwa.group(2)}向';
+      final label = JokboRules.orientationLabel(jwa.group(1)!, jwa.group(2)!);
+      if (label != null) {
+        person.burialOrientation = label;
+      } else {
+        person.burialOrientation = '${jwa.group(1)}坐${jwa.group(2)}向';
+        addFlag(ReviewFlag.orientationMismatch);
+        addNote('좌향 원문 보존: ${jwa.group(1)}坐${jwa.group(2)}向');
+      }
     }
+
+    // 어머니 표기(母○○氏)는 메모로 보존한다.
+    final mother = RegExp(r'母\s*([一-鿿]{1,4}氏)').firstMatch(personPart);
+    if (mother != null) addNote('어머니: ${mother.group(1)}');
 
     // ── 配 (배우자/처가 계열) ──
     if (spousePart.isNotEmpty) {
+      // 재혼 표기(繼配·再配·後配·續配)는 메모로 보존하고 첫 배우자와 섞지 않는다.
+      for (final kw in const ['繼配', '再配', '後配', '續配']) {
+        if (t.contains(kw)) {
+          addNote('$kw 표기 — 재혼 배우자 정보는 원문으로 확인');
+          addFlag(ReviewFlag.ambiguous);
+        }
+      }
       final pae = RegExp(
               r'配\s*([一-鿿]{1,4}[郡州府])?\s*([一-鿿]{1,3}氏)')
           .firstMatch(spousePart);
@@ -324,9 +472,19 @@ class JokboParser {
       }
       // 배우자 출생/사망
       final sb = _matchGanzhiDate(spousePart, '生');
-      if (sb != null) person.spouseBirth = sb.label;
-      final sd = _matchGanzhiDate(spousePart, '卒');
-      if (sd != null) person.spouseDeath = sd.label;
+      if (sb != null && sb.error != null) {
+        addFlag(sb.error!);
+        addNote('배우자 출생 표기 원문 보존, 해석 보류: ${sb.raw}');
+      } else if (sb != null) {
+        person.spouseBirth = sb.label;
+      }
+      final sd = _matchGanzhiDate(spousePart, r'[卒歿没終]');
+      if (sd != null && sd.error != null) {
+        addFlag(sd.error!);
+        addNote('배우자 사망 표기 원문 보존, 해석 보류: ${sd.raw}');
+      } else if (sd != null) {
+        person.spouseDeath = sd.label;
+      }
 
       // 처가 조상: 外祖 → 曾祖 → 祖 → 父 순으로 추출(겹침 방지 위해 추출 후 제거)
       var w = spousePart;
@@ -351,6 +509,17 @@ class JokboParser {
       person.spouseGrandfather = gf == null ? null : _stripTitle(gf);
       final fa = grab(RegExp(r'父\s*([一-鿿]{1,4})'));
       person.spouseFather = fa == null ? null : _stripTitle(fa);
+      // 同知는 관직일 수도 이름일 수도 있어 지우지 않고 확인 필요로 둔다.
+      for (final v in [
+        person.spouseFather,
+        person.spouseGrandfather,
+        person.spouseGreatGrandfather,
+      ]) {
+        if (v != null && v.contains('同知')) {
+          addNote('同知 표기 — 관직인지 이름인지 원문 확인');
+          addFlag(ReviewFlag.ambiguous);
+        }
+      }
     }
 
     // 娶 (결혼) — 干支年
@@ -403,8 +572,11 @@ class JokboParser {
           shown.length == person.nameHanja.runes.length &&
           shown != reading) {
         addNote("한글표기 '$shown' ↔ 한자음 '$reading' 불일치(확인요망)");
+        addFlag(ReviewFlag.hangulMismatch);
       }
     }
+
+    applyCommonMarkers();
 
     // 성(姓) 분리 — 본인 이름은 외자/이름만(예: 格) → 가문 성씨 상속
     final np = Genealogy.split(
@@ -419,16 +591,38 @@ class JokboParser {
     return person;
   }
 
-  /// 干支(+月日) + 接尾(生/卒) 매칭. 월·일은 선택.
+  /// 干支(+月日) + 接尾(生/卒 등) 매칭. 월·일은 선택.
+  /// 전통 월 이름(正月·冬月·臘月), 윤달(閏), 初·廿·念·卅 일 표기를 읽는다.
+  /// 간지 조합이 불가능하거나 월·일이 범위를 벗어나면 해석을 비우고
+  /// error에 확인 필요 사유를 담는다(원문은 raw에 보존, 추측 금지).
   static _GzDate? _matchGanzhiDate(String text, String suffix) {
     final re = RegExp(
-        '([$_gan][$_ji])(?:([零一二三四五六七八九十百○]{1,3}月[零一二三四五六七八九十○初廿念]{1,3}日))?\\s*$suffix');
+        '([$_gan][$_ji])(?:\\s*(閏)?\\s*([正冬臘腊零一二三四五六七八九十百○]{1,3})月'
+        '([零一二三四五六七八九十○初廿念卅]{1,3})日)?\\s*($suffix)');
     final m = re.firstMatch(text);
     if (m == null) return null;
     final gz = m.group(1)!;
-    final md = m.group(2);
-    final label = md != null ? '$gz年 $md $suffix' : '$gz年 $suffix';
-    return _GzDate(gz, label);
+    final leap = m.group(2);
+    final monthRaw = m.group(3);
+    final dayRaw = m.group(4);
+    final suf = m.group(5)!;
+    final raw = m.group(0)!.trim();
+    if (!JokboRules.isValidGanzhi(gz)) {
+      return _GzDate(gz, '', raw: raw, error: ReviewFlag.impossibleGanzhi);
+    }
+    String? mdLabel;
+    if (monthRaw != null && dayRaw != null) {
+      final month = JokboRules.monthNumber(monthRaw);
+      final day = JokboRules.dayNumber(dayRaw);
+      if (month == null || day == null) {
+        return _GzDate(gz, '', raw: raw, error: ReviewFlag.invalidDate);
+      }
+      mdLabel = '${leap ?? ''}$monthRaw月$dayRaw日 '
+          '(음력 ${leap != null ? '윤' : ''}$month월 $day일)';
+    }
+    final label =
+        mdLabel != null ? '$gz年 $mdLabel $suf' : '$gz年 $suf';
+    return _GzDate(gz, label, raw: raw);
   }
 
   static String? _estimateBirthYear(String gz) {
@@ -449,22 +643,12 @@ class JokboParser {
     return dy > 0 ? '대략 $dy년 (干支 추정)' : null;
   }
 
-  /// 한자/아라비아 숫자 세(世) → 정수.
-  static int? _segaToInt(String s) {
-    final a = int.tryParse(s);
-    if (a != null) return a;
-    const m = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
-    if (s == '十') return 10;
-    if (s.length == 1) return m[s];
-    if (s.length == 2 && s[0] == '十') return 10 + (m[s[1]] ?? 0);
-    if (s.length == 2 && s[1] == '十') return (m[s[0]] ?? 0) * 10;
-    if (s.length == 3 && s[1] == '十') return (m[s[0]] ?? 0) * 10 + (m[s[2]] ?? 0);
-    return null;
-  }
 }
 
 class _GzDate {
   final String ganzhi;
   final String label;
-  _GzDate(this.ganzhi, this.label);
+  final String raw;
+  final String? error;
+  _GzDate(this.ganzhi, this.label, {this.raw = '', this.error});
 }
