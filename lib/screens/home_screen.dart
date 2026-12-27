@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/person.dart';
 import '../services/db_service.dart';
+import '../services/person_tasks.dart';
 import '../theme/traditional_theme.dart';
 import '../widgets/surname_input_dialog.dart';
 import 'capture_screen.dart';
@@ -15,6 +16,7 @@ import 'settings_screen.dart';
 import 'family_tree_screen.dart';
 import 'familysearch_login_screen.dart';
 import 'hanja_tools_screen.dart';
+import 'tasks_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -169,6 +171,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     Widget? page;
     switch (route) {
       case 'tree': page = const FamilyTreeScreen(); break;
+      case 'tasks': page = const TasksScreen(); break;
       case 'lunar': page = const LunarConverterScreen(); break;
       case 'hanja': page = const HanjaToolsScreen(); break;
       case 'export': page = const ExportScreen(); break;
@@ -203,6 +206,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             icon: const Icon(Icons.more_vert),
             onSelected: _openMenu,
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'tasks', child: Row(children: [Icon(Icons.checklist, color: HanjiColors.ju), SizedBox(width: 12), Text('할 일·중복 후보')])),
               PopupMenuItem(value: 'tree', child: Row(children: [Icon(Icons.account_tree, color: HanjiColors.muk), SizedBox(width: 12), Text('가계도')])),
               PopupMenuItem(value: 'hanja', child: Row(children: [Icon(Icons.translate, color: HanjiColors.muk), SizedBox(width: 12), Text('한자 도구')])),
               PopupMenuItem(value: 'lunar', child: Row(children: [Icon(Icons.calendar_month, color: HanjiColors.muk), SizedBox(width: 12), Text('만세력')])),
@@ -238,7 +242,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               onSubmitted: (_) => _runSearch(),
             ),
           ),
-          _Banner(count: _persons.length),
+          _Banner(count: _persons.length, taskCount: _search.isEmpty ? buildPersonTasks(_persons).length : null),
           Expanded(
             child: _persons.isEmpty
                 ? const _EmptyState()
@@ -276,7 +280,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
 class _Banner extends StatelessWidget {
   final int count;
-  const _Banner({required this.count});
+  final int? taskCount;
+  const _Banner({required this.count, this.taskCount});
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -290,7 +295,10 @@ class _Banner extends StatelessWidget {
       child: Row(children: [
         const Icon(Icons.family_restroom, color: HanjiColors.ju, size: 20),
         const SizedBox(width: 8),
-        Text('등록된 인물 $count명',
+        Text(
+            taskCount == null
+                ? '등록된 인물 $count명'
+                : '등록된 인물 $count명 · 할 일 $taskCount건',
             style: const TextStyle(color: HanjiColors.muk, fontSize: 14)),
         const Spacer(),
         const Text('族譜 → FamilySearch',
