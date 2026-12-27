@@ -17,8 +17,9 @@
   (`test/person_tasks_test.dart`) 추가. 기기 안에서만 계산한다.
 
 ### 🔧 빌드
-- GitHub Actions가 PR에서도 분석·테스트·빌드를 실행하도록
-  `pull_request` 트리거를 추가했다. 릴리스 발행은 main 푸시 때만 한다.
+- GitHub Actions는 main 푸시 때만 돈다. PR 단계 테스트를 켜려면
+  워크플로에 `pull_request` 트리거 추가가 필요하나, 앱 권한으로는
+  워크플로 파일을 수정할 수 없어 이번 PR에는 포함하지 못했다.
 
 ### ⚠️ 검증 한계
 - 작업 환경에 Flutter/Dart가 없어 로컬 테스트는 실행하지 못했다.
