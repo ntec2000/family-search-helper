@@ -9,7 +9,7 @@ class NameListExport {
   static const List<String> _header = [
     '세(世)', '관계', '성별', '성(한글)', '성(한자)', '이름(한글)', '이름(한자)',
     '자(字)', '호(號)', '출생', '사망', '배우자', '배우자 본관', '장인',
-    '묘 위치', '메모',
+    '묘 위치', '좌향', '메모', '확인 필요', '원문',
   ];
 
   static String toCsv(List<Person> persons) {
@@ -36,7 +36,10 @@ class NameListExport {
         p.spouseBongwan ?? '',
         p.spouseFather ?? '',
         p.burialPlace ?? '',
+        p.burialOrientation ?? '',
         p.note ?? '',
+        p.reviewFlags.join('; '),
+        p.rawText ?? '',
       ];
       buf.writeln(row.map(_escape).join(','));
     }

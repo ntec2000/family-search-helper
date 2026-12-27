@@ -84,3 +84,5 @@ flutter build apk --release
 - Unihan: © Unicode, Inc. (Unicode License)
 - ML Kit / Flutter: Apache 2.0 / BSD
 - lunar: MIT
+
+- 족보 번역 규칙 적용 기록: `docs/jokbo-translation-rules.md` (v3.2)

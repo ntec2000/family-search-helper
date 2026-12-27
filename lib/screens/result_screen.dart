@@ -245,6 +245,8 @@ class _PersonList extends StatelessWidget {
               if (!isFemale && p.spouseGreatGrandfather != null) '聘曾祖 ${_a(p.spouseGreatGrandfather)}',
               if (!isFemale && p.spouseMaternalGrandfather != null) '聘外祖 ${_a(p.spouseMaternalGrandfather)}',
               if (p.note != null) '※ ${p.note}',
+              if (p.reviewFlags.isNotEmpty)
+                '⚠ 확인 필요: ${p.reviewFlags.join(', ')}',
             ].where((s) => s.trim().isNotEmpty).join('\n'),
                 style: const TextStyle(height: 1.5, fontSize: 12)),
             trailing: Row(

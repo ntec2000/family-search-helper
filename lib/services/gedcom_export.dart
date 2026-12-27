@@ -49,6 +49,13 @@ class GedcomExport {
       if (p.bongwan != null) buf.writeln('1 NOTE 本貫: ${p.bongwan}');
       if (p.pa != null) buf.writeln('1 NOTE 派: ${p.pa}');
       if (p.sega != null) buf.writeln('1 NOTE ${p.sega}世');
+      if ((p.note ?? '').isNotEmpty) buf.writeln('1 NOTE ${p.note}');
+      if (p.reviewFlags.isNotEmpty) {
+        buf.writeln('1 NOTE 확인 필요: ${p.reviewFlags.join(', ')}');
+      }
+      if ((p.rawText ?? '').isNotEmpty) {
+        buf.writeln('1 NOTE 원문: ${p.rawText}');
+      }
     }
 
     buf.writeln('0 TRLR');
