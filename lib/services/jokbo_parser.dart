@@ -2,6 +2,7 @@ import 'package:uuid/uuid.dart';
 import '../models/person.dart';
 import 'hanja_dict.dart';
 import 'lunar_service.dart';
+import 'ocr_text_normalizer.dart';
 import 'genealogy.dart';
 
 /// 족보 OCR 텍스트 파서.
@@ -107,6 +108,8 @@ class JokboParser {
   }
 
   static String _normalize(String raw) {
+    // v3.1 — 간체자·신자체 → 번체자, 干支 혼동 보정, 잡음 제거를 먼저 적용
+    raw = OcrTextNormalizer.normalize(raw);
     final lines = raw.split(RegExp(r'[\r\n]+'));
     final buf = StringBuffer();
     for (var l in lines) {
@@ -280,7 +283,7 @@ class JokboParser {
     }
     // 忌(기일) — 연도 미상, 월·일만
     final gi = RegExp(
-            r'忌\s*([零一二三四五六七八九十百○]{1,3}月[零一二三四五六七八九十○]{1,3}日)')
+            r'忌\s*([零一二三四五六七八九十百○]{1,3}月[零一二三四五六七八九十○初廿念]{1,3}日)')
         .firstMatch(personPart);
     if (gi != null && person.deathDateLunar == null) {
       person.deathDateLunar = '忌 ${gi.group(1)} (연도 미상)';
@@ -419,7 +422,7 @@ class JokboParser {
   /// 干支(+月日) + 接尾(生/卒) 매칭. 월·일은 선택.
   static _GzDate? _matchGanzhiDate(String text, String suffix) {
     final re = RegExp(
-        '([$_gan][$_ji])(?:([零一二三四五六七八九十百○]{1,3}月[零一二三四五六七八九十○]{1,3}日))?\\s*$suffix');
+        '([$_gan][$_ji])(?:([零一二三四五六七八九十百○]{1,3}月[零一二三四五六七八九十○初廿念]{1,3}日))?\\s*$suffix');
     final m = re.firstMatch(text);
     if (m == null) return null;
     final gz = m.group(1)!;

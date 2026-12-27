@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/person.dart';
 import '../services/db_service.dart';
 import '../services/gedcom_export.dart';
+import '../services/name_list_export.dart';
 import '../services/hanja_dict.dart';
 import '../services/genealogy.dart';
 import '../services/romanizer.dart';
@@ -32,6 +33,17 @@ class _State extends State<ExportScreen> {
     await f.writeAsString(ged);
     await Share.shareXFiles([XFile(f.path)],
         subject: '가족역사기록 GEDCOM');
+  }
+
+  /// v3.1 — 추출한 이름 목록 CSV 내보내기 (엑셀·시트 확인용)
+  Future<void> _exportCsv() async {
+    final list = await DbService.instance.listPersons();
+    final csv = NameListExport.toCsv(list);
+    final dir = await getTemporaryDirectory();
+    final f = File(path.join(dir.path,
+        'names_${DateTime.now().millisecondsSinceEpoch}.csv'));
+    await f.writeAsString(csv);
+    await Share.shareXFiles([XFile(f.path)], subject: '족보 이름 목록');
   }
 
   /// 한자 → "한글 (한자)" 표기. 한자가 비어있으면 빈 문자열.
@@ -239,6 +251,16 @@ class _State extends State<ExportScreen> {
                 subtitle: const Text('정렬된 텍스트 · 字/배우자 한글 표기 · 복사·공유'),
                 trailing: const Icon(Icons.visibility),
                 onTap: _previewText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.table_chart, color: HanjiColors.muk),
+                title: const Text('이름 목록 CSV (.csv)'),
+                subtitle: const Text('추출한 이름·생졸·배우자를 표로 · 엑셀·시트 확인용'),
+                trailing: const Icon(Icons.download),
+                onTap: _exportCsv,
               ),
             ),
             const SizedBox(height: 32),

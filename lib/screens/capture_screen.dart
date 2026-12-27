@@ -36,6 +36,23 @@ Uint8List _processImageBytes(Uint8List bytes) {
   }
   try {
     work = img.grayscale(work);
+    // v3.1 — 대비 스트레칭: 흐린 인쇄·사진의 밝기 범위를 0~255로 펴서
+    // 글자와 배경의 구분을 또렷하게 한다(OCR 정확도 향상).
+    var lo = 255, hi = 0;
+    for (final px in work) {
+      final v = px.r.toInt();
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    if (hi > lo && (lo > 8 || hi < 247)) {
+      final scale = 255.0 / (hi - lo);
+      for (final px in work) {
+        final v = ((px.r.toInt() - lo) * scale).clamp(0, 255).toInt();
+        px.r = v;
+        px.g = v;
+        px.b = v;
+      }
+    }
   } catch (_) {}
   return Uint8List.fromList(img.encodeJpg(work, quality: 88));
 }
