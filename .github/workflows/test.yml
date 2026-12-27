@@ -21,6 +21,9 @@ jobs:
         with:
           channel: stable
           flutter-version: "3.32.0"
+      - name: NDK 설치
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973"
       - run: flutter pub get
       - run: flutter test
       - run: flutter build apk --debug
