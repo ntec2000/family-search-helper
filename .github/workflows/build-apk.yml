@@ -3,7 +3,13 @@ name: Build APK
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish GitHub Release (manual release only)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write    # release 생성 권한
@@ -17,6 +23,14 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+
+      - name: Read version from pubspec.yaml
+        id: version
+        run: |
+          VERSION=$(grep -E '^version:' pubspec.yaml | head -n 1 | sed -E 's/version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -70,42 +84,43 @@ jobs:
       - name: Rename APKs for distribution
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/family-search-helper-v3.0.1-universal.apk
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/family-search-helper-v3.0.1-arm64.apk
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/family-search-helper-v3.0.1-arm32.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/family-search-helper-v3.0.1-x86_64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk dist/family-search-helper-v${{ steps.version.outputs.version }}-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/family-search-helper-v${{ steps.version.outputs.version }}-arm64.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/family-search-helper-v${{ steps.version.outputs.version }}-arm32.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/family-search-helper-v${{ steps.version.outputs.version }}-x86_64.apk
           ls -lh dist/
 
       - name: Upload Universal APK (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: family-search-helper-universal-apk
-          path: dist/family-search-helper-v3.0.1-universal.apk
+          path: dist/family-search-helper-v${{ steps.version.outputs.version }}-universal.apk
           retention-days: 90
 
       - name: Upload Split APKs (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: family-search-helper-split-apks
-          path: dist/family-search-helper-v3.0.1-arm64.apk
+          path: dist/family-search-helper-v${{ steps.version.outputs.version }}-arm64.apk
           retention-days: 90
 
-      - name: Publish Release (latest)
+      - name: Publish Release (manual or tag only)
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release) || startsWith(github.ref, 'refs/tags/v') }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.1
-          name: "가족역사기록 도우미 v3.0.1"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || steps.version.outputs.tag }}
+          name: "가족역사기록 도우미 v${{ steps.version.outputs.version }}"
           body: |
-            # 가족역사기록 도우미 (Family Search Helper) v3.0.1
+            # 가족역사기록 도우미 (Family Search Helper) v${{ steps.version.outputs.version }}
 
             **개발자**: Peter S. Choi
             **문의**: ntec21c@gmail.com
 
             ## 다운로드
-            - **family-search-helper-v3.0.1-universal.apk** (~80MB, 모든 기기 호환 — 권장)
-            - **family-search-helper-v3.0.1-arm64.apk** (~55MB, 최신 폰 전용, 권장)
-            - **family-search-helper-v3.0.1-arm32.apk** (구형 폰)
-            - **family-search-helper-v3.0.1-x86_64.apk** (에뮬레이터용)
+            - **family-search-helper-v${{ steps.version.outputs.version }}-universal.apk** (~80MB, 모든 기기 호환 — 권장)
+            - **family-search-helper-v${{ steps.version.outputs.version }}-arm64.apk** (~55MB, 최신 폰 전용, 권장)
+            - **family-search-helper-v${{ steps.version.outputs.version }}-arm32.apk** (구형 폰)
+            - **family-search-helper-v${{ steps.version.outputs.version }}-x86_64.apk** (에뮬레이터용)
 
             ## 설치
             1. APK 파일을 전화기로 전송 (이메일/카카오톡/USB 등)
@@ -208,10 +223,10 @@ jobs:
             - **기반**: 한자 OCR 모델을 APK 에 번들(`text-recognition-chinese:16.0.1`) — 완전 오프라인·온디바이스
             - **검증(배포 전 시뮬레이션)**: 정적 분석 무오류 + 단위 테스트 통과 + 빌드 APK 내부 한자 인식 모델 포함 + 모든 arm64 .so 16KB 페이지 정렬 확인
           files: |
-            dist/family-search-helper-v3.0.1-universal.apk
-            dist/family-search-helper-v3.0.1-arm64.apk
-            dist/family-search-helper-v3.0.1-arm32.apk
-            dist/family-search-helper-v3.0.1-x86_64.apk
+            dist/family-search-helper-v${{ steps.version.outputs.version }}-universal.apk
+            dist/family-search-helper-v${{ steps.version.outputs.version }}-arm64.apk
+            dist/family-search-helper-v${{ steps.version.outputs.version }}-arm32.apk
+            dist/family-search-helper-v${{ steps.version.outputs.version }}-x86_64.apk
           draft: false
           prerelease: false
           make_latest: "true"
