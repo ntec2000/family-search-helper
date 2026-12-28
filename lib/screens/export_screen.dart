@@ -59,7 +59,17 @@ class _State extends State<ExportScreen> {
     const div = '────────────────────';
     final dict = HanjaDict.instance;
     final buf = StringBuffer();
-    buf.writeln('固城李氏 思菴公派譜 (FamilySearch 입력용 정리)');
+    // v3.4 — 제목에 특정 가문을 고정하지 않는다. 인물 성씨가 하나로
+    // 모이면 그 성씨를, 아니면 일반 제목을 쓴다.
+    final surnames = list
+        .map((e) => Genealogy.sanitizeSurnamePair(
+            e.surnameHanja, e.surnameHangul))
+        .where((e) => e.$2.isNotEmpty)
+        .map((e) => e.$2)
+        .toSet();
+    buf.writeln(surnames.length == 1
+        ? '${surnames.first}씨 족보 (FamilySearch 입력용 정리)'
+        : '가족역사기록 (FamilySearch 입력용 정리)');
     buf.writeln('총 ${list.length}명');
     buf.writeln();
     for (var i = 0; i < list.length; i++) {
@@ -75,7 +85,8 @@ class _State extends State<ExportScreen> {
         final dauRel = (p.relation ?? '').isNotEmpty ? p.relation! : '딸';
         buf.writeln(div);
         buf.writeln('${i + 1}. $segaTag$dauRel (이름: ${np.singleHangul})');
-        buf.writeln('  성(姓)    : ${np.surnameHangul} ${np.surnameHanja}');
+        buf.writeln('  성(姓)    : ${np.surnameHangul}'
+            '${np.surnameHanja.isNotEmpty ? ' ${np.surnameHanja}' : ''}');
         buf.writeln('  이름      : (이름 없음 → ${np.singleHangul})');
         buf.writeln('  성별      : 여');
         if ((p.spouseHanja ?? '').isNotEmpty) {
@@ -85,9 +96,6 @@ class _State extends State<ExportScreen> {
           buf.writeln('  사위      : ${np.singleHangul}의 남편 (이름 미상)   [지역: ${p.spouseBongwan}人]');
         }
         if ((p.note ?? '').isNotEmpty) buf.writeln('  특이사항  : ${p.note}');
-      if (p.reviewFlags.isNotEmpty) {
-        buf.writeln('  확인 필요 : ${p.reviewFlags.join(', ')}');
-      }
         if (p.reviewFlags.isNotEmpty) {
           buf.writeln('  확인 필요 : ${p.reviewFlags.join(', ')}');
         }
@@ -108,7 +116,8 @@ class _State extends State<ExportScreen> {
           : Romanizer.romanizeName(np.surnameHangul + np.givenHangul);
       buf.writeln(div);
       buf.writeln('${i + 1}. $segaTag${p.nameHanja} (이름: ${np.surnameHangul}${np.givenHangul})');
-      buf.writeln('  성(姓)    : ${np.surnameHangul} ${np.surnameHanja} (${np.surnameRoman})');
+      buf.writeln('  성(姓)    : ${np.surnameHangul}'
+          '${np.surnameHanja.isNotEmpty ? ' ${np.surnameHanja}' : ''} (${np.surnameRoman})');
       buf.writeln('  이름      : ${np.givenHangul} ${np.givenHanja}'
           '${np.givenRoman.isNotEmpty ? ' (${np.givenRoman})' : ''}');
       buf.writeln('  로마자    : $roman');

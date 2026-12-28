@@ -33,11 +33,14 @@ Uint8List _processImageBytes(Uint8List bytes) {
   if (w > 2400) {
     work = img.copyResize(work,
         width: 2400, interpolation: img.Interpolation.linear);
-  } else if (w > 0 && w < 1200) {
-    // v3.2 — 작은 사진은 2배로 키워 글자 획을 또렷하게 한다.
-    // (너무 작은 입력은 ML Kit이 획을 뭉개 인식하는 경우가 많다)
+  } else if (w > 0 && w < 2000) {
+    // v3.2 — 작은 사진은 키워 글자 획을 또렷하게 한다.
+    // v3.4 — 족보 한 면은 글자가 촘촘해 너비 2000px 미만이면
+    // 2000px까지(최대 2배) 키운다. 작은 글자 뭉개짐이 이름 오인식
+    // (炳→妖, 東→束 등)의 주요 원인으로 보였다. 실기기 확인 필요.
+    final target = w * 2 < 2000 ? w * 2 : 2000;
     work = img.copyResize(work,
-        width: w * 2, interpolation: img.Interpolation.cubic);
+        width: target, interpolation: img.Interpolation.cubic);
   }
   try {
     work = img.grayscale(work);
@@ -77,11 +80,14 @@ Uint8List _processImageBytes(Uint8List bytes) {
         px.b = v;
       }
     }
-    // v3.2 — 가벼운 샤프닝으로 획 경계를 살린다(과하면 잡음이 늘므로 약하게).
+    // v3.2 — 가벼운 샤프닝으로 획 경계를 살린다.
+    // v3.4 — 기존 커널(중심 5)은 가는 획을 끊어 오인식을 늘릴 수 있어
+    // 중심 3·이웃 -0.5로 약하게 한다.
     work = img.convolution(work,
-        filter: const [0, -1, 0, -1, 5, -1, 0, -1, 0], div: 1);
+        filter: const [0, -0.5, 0, -0.5, 3, -0.5, 0, -0.5, 0], div: 1);
   } catch (_) {}
-  return Uint8List.fromList(img.encodeJpg(work, quality: 92));
+  // v3.4 — JPEG 압축 자국이 획 주변에 남지 않게 PNG로 넘긴다.
+  return Uint8List.fromList(img.encodePng(work));
 }
 
 class CaptureScreen extends StatefulWidget {

@@ -46,14 +46,49 @@ class Genealogy {
     '慶':'경','邕':'옹','龐':'방','賓':'빈',
   };
 
-  /// 문서 전체에서 가문(본관) 성씨 자동 감지.
-  /// 예) "固城李氏思菴公派譜" → ('李','이').  찾지 못하면 null.
-  static (String hanja, String hangul)? detectClanSurname(String text) {
-    for (final m in RegExp(r'([㐀-鿿])氏').allMatches(text)) {
-      final ch = m.group(1)!;
-      final hg = surnameHanjaToHangul[ch];
-      if (hg != null) return (ch, hg);
+  /// 성씨 한자·한글 쌍이 서로 맞는지 검사한다.
+  /// v3.4 — 샘플(固城李氏)에서 한글 성은 "이"인데 한자 성에 배우자 쪽
+  /// 邊이 붙는 오류가 있었다. 한자→한글 표와 어긋나는 쌍은 한자 쪽을
+  /// 비워 둔다(어느 한자가 맞는지는 추측하지 않는다). 한자만 있고 표에
+  /// 있으면 한글을 채운다.
+  static (String hanja, String hangul) sanitizeSurnamePair(
+      String? hanja, String? hangul) {
+    var hj = (hanja ?? '').trim();
+    var hg = (hangul ?? '').trim();
+    if (hj.isNotEmpty && hg.isNotEmpty) {
+      final expected = surnameHanjaToHangul[hj];
+      if (expected != null && expected != hg) hj = '';
+    } else if (hj.isNotEmpty && hg.isEmpty) {
+      hg = surnameHanjaToHangul[hj] ?? '';
     }
+    return (hj, hg);
+  }
+
+  /// 문서에서 가문(본관) 성씨 자동 감지.
+  /// 예) "固城李氏思菴公派譜" → ('李','이').  찾지 못하면 null.
+  ///
+  /// v3.4 — 본문 속 배우자 표기(配原州邊氏)의 氏를 가문 성씨로 잘못
+  /// 잡지 않도록, 인물 표기(子/女/男)가 시작되기 전 머리말에 있는 氏나
+  /// "○氏…公派譜/族譜" 같은 제목 표기만 인정한다. 머리말이 OCR에서
+  /// 빠졌으면 성씨를 비워 두고(추측 금지) 사용자가 입력하게 한다.
+  static (String hanja, String hangul)? detectClanSurname(String text) {
+    (String, String)? fromChar(String ch) {
+      final hg = surnameHanjaToHangul[ch];
+      return hg == null ? null : (ch, hg);
+    }
+
+    final firstPerson =
+        RegExp(r'(?<![甲乙丙丁戊己庚辛壬癸])[子女男]').firstMatch(text);
+    final header =
+        firstPerson == null ? text : text.substring(0, firstPerson.start);
+    for (final m in RegExp(r'([㐀-鿿])氏').allMatches(header)) {
+      final r = fromChar(m.group(1)!);
+      if (r != null) return r;
+    }
+    // 머리말이 인물 뒤로 밀려 인식된 경우를 위한 제목 표기.
+    final title =
+        RegExp(r'([㐀-鿿])氏[㐀-鿿]{0,6}(?:公派|派譜|族譜)').firstMatch(text);
+    if (title != null) return fromChar(title.group(1)!);
     return null;
   }
 
@@ -102,6 +137,12 @@ class Genealogy {
   }) {
     var hj = hanja.trim();
     var hg = hangul.trim();
+    // v3.4 — 성씨 쌍 불일치(예: 이+邊)는 한자 쪽을 비우고,
+    // 상속(가문) 성씨가 있으면 이름 첫 음절을 성으로 떼지 않는다.
+    // (賢東→현+동, 顯五→현+오, 聖甲→성+갑 으로 잘못 갈라지던 오류)
+    final explicitPair = sanitizeSurnamePair(surnameHanja, surnameHangul);
+    final fallbackPair =
+        sanitizeSurnamePair(fallbackSurnameHanja, fallbackSurnameHangul);
 
     // 딸 "최씨"/"崔氏" 처리 — 이름 없는 부인/딸
     final ssHangul = hg.endsWith('씨');
@@ -110,9 +151,15 @@ class Genealogy {
     if (ssHanja) hj = hj.substring(0, hj.length - 1).trim();
 
     // ── 한자 성/이름 분리 ──
-    String shanja = surnameHanja ?? '';
+    String shanja = explicitPair.$1;
     String ghanja = '';
-    if (shanja.isEmpty && hj.isNotEmpty) {
+    if (shanja.isEmpty && fallbackPair.$1.isNotEmpty) {
+      // 상속 성씨가 정해져 있으면 이름은 통째로 이름이다.
+      shanja = fallbackPair.$1;
+      ghanja = (hj.startsWith(shanja) && hj.length > shanja.length)
+          ? hj.substring(shanja.length)
+          : hj;
+    } else if (shanja.isEmpty && hj.isNotEmpty) {
       final chars = hj.runes.map(String.fromCharCode).toList();
       if (chars.length >= 2 && surnamesHanja.contains(chars.first)) {
         shanja = chars.first;
@@ -121,7 +168,6 @@ class Genealogy {
         shanja = chars.first;
         ghanja = '';
       } else {
-        shanja = fallbackSurnameHanja ?? '';
         ghanja = hj;
       }
     } else if (shanja.isNotEmpty && hj.isNotEmpty) {
@@ -131,12 +177,16 @@ class Genealogy {
         ghanja = hj;
       }
     }
-    shanja = shanja.isEmpty ? (fallbackSurnameHanja ?? '') : shanja;
 
     // ── 한글 성/이름 분리 ──
-    String shangul = surnameHangul ?? '';
+    String shangul = explicitPair.$2;
     String ghangul = '';
-    if (shangul.isEmpty && hg.isNotEmpty) {
+    if (shangul.isEmpty && fallbackPair.$2.isNotEmpty) {
+      shangul = fallbackPair.$2;
+      ghangul = (hg.startsWith(shangul) && hg.length > shangul.length)
+          ? hg.substring(shangul.length)
+          : hg;
+    } else if (shangul.isEmpty && hg.isNotEmpty) {
       final chars = hg.runes.map(String.fromCharCode).toList();
       if (chars.length >= 2 && surnamesHangul.contains(chars.first)) {
         shangul = chars.first;
@@ -145,7 +195,6 @@ class Genealogy {
         shangul = chars.first; // 성씨 한 글자만 (예: "최")
         ghangul = '';
       } else {
-        shangul = fallbackSurnameHangul ?? '';
         ghangul = hg;
       }
     } else if (shangul.isNotEmpty && hg.isNotEmpty) {
@@ -155,7 +204,6 @@ class Genealogy {
         ghangul = hg;
       }
     }
-    shangul = shangul.isEmpty ? (fallbackSurnameHangul ?? '') : shangul;
 
     final givenKnown =
         !(ssHangul || ssHanja) && (ghangul.isNotEmpty || ghanja.isNotEmpty);

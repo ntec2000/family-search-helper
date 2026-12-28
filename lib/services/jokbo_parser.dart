@@ -62,13 +62,20 @@ class JokboParser {
     // 문서 전체에서 가문(본관) 성씨 자동 감지 — 예: "固城李氏…" → 李/이
     final detected = Genealogy.detectClanSurname(normalized);
     // v2.7 — [족보작성]에서 미리 입력받은 성씨가 있으면 자동 감지보다 우선 적용한다.
-    final clanHanja = (clanHanjaOverride != null && clanHanjaOverride.isNotEmpty)
-        ? clanHanjaOverride
-        : detected?.$1;
-    final clanHangul =
-        (clanHangulOverride != null && clanHangulOverride.isNotEmpty)
-            ? clanHangulOverride
-            : detected?.$2;
+    // v3.4 — 한자/한글 중 한쪽만 입력됐을 때 다른 쪽을 자동 감지값으로
+    // 채우지 않는다. 샘플에서 한글 "이"만 입력됐는데 감지된 배우자 쪽
+    // 邊이 한자 성으로 붙어 "이 邊"이 됐다. 쌍이 어긋나면 한자는 비운다.
+    final hasHanjaOverride =
+        clanHanjaOverride != null && clanHanjaOverride.isNotEmpty;
+    final hasHangulOverride =
+        clanHangulOverride != null && clanHangulOverride.isNotEmpty;
+    final clanPair = (hasHanjaOverride || hasHangulOverride)
+        ? Genealogy.sanitizeSurnamePair(
+            hasHanjaOverride ? clanHanjaOverride : null,
+            hasHangulOverride ? clanHangulOverride : null)
+        : (detected?.$1 ?? '', detected?.$2 ?? '');
+    final clanHanja = clanPair.$1.isEmpty ? null : clanPair.$1;
+    final clanHangul = clanPair.$2.isEmpty ? null : clanPair.$2;
     final entries = _splitByPerson(normalized);
 
     final persons = <Person>[];
@@ -261,13 +268,41 @@ class JokboParser {
       if (ki > 0) headName = headName.substring(0, ki);
     }
 
+    // v3.4 — 이름 자리에 구조 글자·차례·간지가 온 경우(본명 OCR 누락)는
+    // 이름으로 쓰지 않고 비워 둔다. 샘플: 字良甫(자만 인식), 甲子十(날짜),
+    // 二(차례만 인식)가 본명으로 저장됐다. 원문은 rawText에 보존된다.
+    var nameMissingByStructure = false;
+    if (!isFemale && headName.isNotEmpty) {
+      final first = headName[0];
+      final isOrdinalOnly =
+          headName.length == 1 && _ordinal.containsKey(headName);
+      final isGanzhi = headName.length >= 2 &&
+          JokboRules.isValidGanzhi(headName.substring(0, 2)) &&
+          (headName.length == 2 ||
+              '一二三四五六七八九十月日生卒'.contains(headName[2]));
+      if ('字號配墓忌生卒娶贈系出諡'.contains(first) ||
+          isOrdinalOnly ||
+          isGanzhi) {
+        if (isOrdinalOnly && orderChar == null) {
+          // 차례만 있고 이름이 빠진 경우 — 차례는 관계로 기록한다.
+          person.relation = '${_ordinal[headName]}아들';
+          addNote('${_ordinal[headName]} 아들');
+        }
+        addNote('이름 자리 원문 보존, 본명 미확인: $headName');
+        headName = '';
+        nameMissingByStructure = true;
+      }
+    }
+
     // 차례(四子 = 넷째 아들) → 아버지와의 관계(v2.6). 차례 숫자가 없으면 첫째(장남/장녀).
     final orderLab = (orderChar != null &&
             orderChar.length == 1 &&
             _ordinal[orderChar] != null)
         ? _ordinal[orderChar]!
         : '첫째';
-    person.relation = '$orderLab${isFemale ? '딸' : '아들'}';
+    if ((person.relation ?? '').isEmpty) {
+      person.relation = '$orderLab${isFemale ? '딸' : '아들'}';
+    }
     if (orderChar != null &&
         orderChar.length == 1 &&
         _ordinal[orderChar] != null) {
@@ -324,6 +359,16 @@ class JokboParser {
               RegExp(r'[一二三四五六七八九十百]+世'), '');
         }
         if (husband.length > 4) husband = husband.substring(0, 4);
+        // 사위 이름 4자는 두 사위 병합 의심(샘플 李集權軀, 尹航秀圖).
+        if (husband.runes.length >= 4) {
+          addFlag(ReviewFlag.ambiguousDaughter);
+          addNote('사위 이름 ${husband.runes.length}자: $husband '
+              '(두 인물 병합 의심, 원문 확인)');
+        }
+        if (bgMatches.length > 1) {
+          addFlag(ReviewFlag.ambiguousDaughter);
+          addNote('사위 본관 후보가 여럿임 — 원문 확인');
+        }
         person.spouseHanja = husband.isEmpty ? null : husband;
         person.spouseHangul = husband.isEmpty ? null : dict.toHangul(husband);
       }
@@ -354,7 +399,23 @@ class JokboParser {
 
     // ── 아들(子, 본손) ──
     person.nameHanja = headName;
-    person.nameHangul = dict.toHangul(headName);
+    person.nameHangul = headName.isEmpty ? '' : dict.toHangul(headName);
+    if (nameMissingByStructure) addFlag(ReviewFlag.missingName);
+    // 이름 3자는 성씨 포함·두 인물 병합 의심(샘플 權童輯) — 지우지 않고 표시.
+    if (headName.runes.length >= 3) {
+      addFlag(ReviewFlag.ambiguous);
+      addNote('이름 ${headName.runes.length}자: $headName '
+          '(성씨 포함·인물 병합 의심, 원문 확인)');
+    }
+    // 같은 글자 연속(寅東東 등)은 OCR 중복 의심 — 단정하지 않고 표시.
+    final nameChars = headName.runes.map(String.fromCharCode).toList();
+    for (var i = 1; i < nameChars.length; i++) {
+      if (nameChars[i] == nameChars[i - 1]) {
+        addFlag(ReviewFlag.ambiguous);
+        addNote('이름에 같은 글자 연속: $headName (OCR 중복 의심)');
+        break;
+      }
+    }
     // 사전에 없는 한자는 음을 지어내지 않고 원문을 남기며 확인 필요로 둔다.
     if (dict.size > 0 &&
         headName.runes.any((r) => !dict.contains(String.fromCharCode(r)))) {
@@ -368,17 +429,27 @@ class JokboParser {
       final who = chulgye.group(1)!;
       addNote('出系 $who后 — ${dict.toHangul(who)}의 후사(後嗣)로 출계(양자)');
       addFlag(ReviewFlag.adoption);
+      final whoChars = who.runes.map(String.fromCharCode).toList();
+      for (var i = 1; i < whoChars.length; i++) {
+        if (whoChars[i] == whoChars[i - 1]) {
+          addFlag(ReviewFlag.ambiguous);
+          addNote('出系 대상에 같은 글자 연속: $who (OCR 중복 의심)');
+          break;
+        }
+      }
     }
 
     // 字 / 號 / 諡號 (본인부에서만). 字는 본명이 아닌 관례명이므로 메모에도 기록.
-    final ja = RegExp(r'字([一-鿿]{1,3})').firstMatch(personPart);
+    // v3.4 — 자·호는 보통 두 글자다. 세 글자까지 잡으면 뒤 간지·관직
+    // 글자까지 먹는다(샘플: 字良甫丁, 字君平士).
+    final ja = RegExp(r'字([一-鿿]{1,2})').firstMatch(personPart);
     if (ja != null) {
       person.ja = ja.group(1);
       addNote('字(자) ${dict.toHangul(ja.group(1)!)}(${ja.group(1)}) — 관례 때 받은 이름(본명 아님)');
     }
-    final ho = RegExp(r'號([一-鿿]{1,3})').firstMatch(personPart);
+    final ho = RegExp(r'號([一-鿿]{1,2})').firstMatch(personPart);
     if (ho != null) person.ho = ho.group(1);
-    final siho = RegExp(r'諡號?([一-鿿]{1,3})').firstMatch(personPart);
+    final siho = RegExp(r'諡號?([一-鿿]{1,2})').firstMatch(personPart);
     if (siho != null) person.siho = siho.group(1);
 
     // 본인 출생 (干支 + 월·일 선택)
@@ -457,17 +528,30 @@ class JokboParser {
           addFlag(ReviewFlag.ambiguous);
         }
       }
+      // v3.4 — 배우자는 [본관 2자][성씨 1자]氏 구조로 읽는다.
+      // 예전 패턴은 交河盧氏에서 본관을 떼지 못해 통째로 배우자 이름이 됐다.
+      // 복성(南宮·司馬 등)은 본관으로 떼지 않는다.
       final pae = RegExp(
-              r'配\s*([一-鿿]{1,4}[郡州府])?\s*([一-鿿]{1,3}氏)')
+              r'配\s*(?:(南宮|司馬|諸葛|歐陽|皇甫|夏侯|上官|東方|公孫|長孫|慕容|鮮于|司徒|西門|東門|南門|百里|第五)氏'
+              r'|([一-鿿]{2})\s*([一-鿿]氏)|([一-鿿]氏))')
           .firstMatch(spousePart);
       if (pae != null) {
-        person.spouseBongwan = pae.group(1);
-        person.spouseHanja = pae.group(2);
-        person.spouseHangul = dict.toHangul(pae.group(2)!);
+        person.spouseBongwan = pae.group(2);
+        person.spouseHanja = pae.group(1) != null
+            ? '${pae.group(1)}氏'
+            : (pae.group(3) ?? pae.group(4));
+        person.spouseHangul = dict.toHangul(person.spouseHanja!);
+        // 성씨 자리가 알려진 성씨가 아니면(샘플 交河虛氏의 虛) 원문을
+        // 보존하고 확인 필요로 표시한다. 盧로 추측해 바꾸지 않는다.
+        final spouseSurnameChar = person.spouseHanja![0];
+        if (!Genealogy.surnamesHanja.contains(spouseSurnameChar)) {
+          addFlag(ReviewFlag.ambiguous);
+          addNote('배우자 성씨 글자 확인 필요: ${person.spouseHanja} (원문 보존)');
+        }
         // 아내는 이름을 거의 기록하지 않으므로 본관+성씨를 메모에 보존
-        if ((pae.group(1) ?? '').isNotEmpty) {
-          addNote('아내 본관: ${pae.group(1)}${pae.group(2)} '
-              '(${dict.toHangul(pae.group(1)! + pae.group(2)!)})');
+        if ((pae.group(2) ?? '').isNotEmpty) {
+          addNote('아내 본관: ${pae.group(2)}${person.spouseHanja} '
+              '(${dict.toHangul(pae.group(2)! + person.spouseHanja!)})');
         }
       }
       // 배우자 출생/사망
@@ -498,16 +582,20 @@ class JokboParser {
         return null;
       }
 
+      // v3.4 — 처가 이름은 구조 글자(字·號·配·生·卒·墓·忌·父·祖·曾·外·子·女)
+      // 앞에서 끊는다. 공백 없는 OCR에서 다음 표기까지 먹던 오류 방지
+      // (샘플: 曾祖尙字君, 祖東憶曾).
+      const nameChars = r'(?:(?![字號配生卒墓忌父祖曾外子女男])[一-鿿])';
       // 外祖(외가) — 자체 성씨 보유 → 앞 본관(지역) 두 글자만 제거
-      final outer = grab(RegExp(r'(?:聘\s*)?外祖\s*([一-鿿]{2,6})'));
+      final outer = grab(RegExp('(?:聘\\s*)?外祖\\s*($nameChars{2,6})'));
       person.spouseMaternalGrandfather =
           outer == null ? null : _stripBongwanPrefix(outer);
       // 曾祖/祖/父(친가 직계) — 관직·품계 제거(아내 성씨는 내보내기에서 부여)
-      final gGf = grab(RegExp(r'曾祖\s*([一-鿿]{2,5})'));
+      final gGf = grab(RegExp('曾祖\\s*($nameChars{1,5})'));
       person.spouseGreatGrandfather = gGf == null ? null : _stripTitle(gGf);
-      final gf = grab(RegExp(r'祖\s*([一-鿿]{2,4})'));
+      final gf = grab(RegExp('祖\\s*($nameChars{1,4})'));
       person.spouseGrandfather = gf == null ? null : _stripTitle(gf);
-      final fa = grab(RegExp(r'父\s*([一-鿿]{1,4})'));
+      final fa = grab(RegExp('父\\s*($nameChars{1,4})'));
       person.spouseFather = fa == null ? null : _stripTitle(fa);
       // 同知는 관직일 수도 이름일 수도 있어 지우지 않고 확인 필요로 둔다.
       for (final v in [
