@@ -54,7 +54,6 @@ android {
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
-            ndk { debugSymbolLevel = "none" }
         }
     }
     buildFeatures { buildConfig = false }
