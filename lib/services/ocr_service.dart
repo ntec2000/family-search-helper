@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb, compute;
+import 'hanja_recognizer.dart';
 import 'image_store.dart';
 import 'ocr_regions.dart';
 import 'ocr_column_text.dart';
@@ -92,6 +93,7 @@ class OcrService {
       return useSegmentedOrWhole(wholePage, [], []);
     }
     if (regions.length < 2) return useSegmentedOrWhole(wholePage, [], []);
+    final recognizer = await HanjaRecognizer.load();
     final texts = <String>[];
     final rawColumns = <String>[];
     final generationLabels = <String?>[];
@@ -104,16 +106,45 @@ class OcrService {
       final columns = await compute(genealogyOcrColumns, row.body);
       var entries = <String>[];
       if (columns.isNotEmpty) {
+        final layouts = await compute(genealogyOcrColumnLayouts, columns);
+        final settledHeadings = <int>{};
         final columnTexts = await readColumnsOrNull(columns.length, (j) async {
           onProgress?.call('구획 ${i + 1}/${regions.length} · 세로 열 ${j + 1}/${columns.length} 인식 중...');
+          var reading = await recognizer?.read(columns[j], vertical: true);
+          if (reading != null && reading.glyphs.isEmpty) {
+            // 한 글자만 있는 열은 눕히면 못 읽는 일이 있어 바로 세워 읽는다.
+            final glyph = await compute(genealogyOcrSingleGlyph, columns[j]);
+            if (glyph != null) reading = await recognizer!.read(glyph, vertical: false);
+          }
+          if (reading != null) {
+            final heading = layouts[j].heading
+                ? await readHeading(columns[j],
+                    (view) => recognizer!.read(view, vertical: false)) : null;
+            final text = columnFromReading(reading, heading);
+            if (text != null) {
+              if (heading != null) {
+                settledHeadings.add(j);
+                if (heading.guess != heading.text &&
+                    !headingAlternatives.contains(heading.guess)) {
+                  headingAlternatives.add(heading.guess);
+                }
+              }
+              final doubtful = [...?heading?.doubtful,
+                  if (reading.reliable) ...reading.doubtful];
+              if (doubtful.isNotEmpty) {
+                rawColumns.add('[구획 ${i + 1} · 열 ${j + 1} 판독 확신 낮은 글자] ${doubtful.join(' ')}');
+              }
+              return text;
+            }
+          }
           return (await recognize(await storeImageBytes(columns[j], extension: 'png'),
               singleColumn: true)).text;
         });
         if (columnTexts != null && hasReadableText(columnTexts)) {
           rawColumns.add(columnTexts.join('\n'));
-          final layouts = await compute(genealogyOcrColumnLayouts, columns);
           final retryIndices = selectHeadingRetries(columnTexts, layouts,
-              limit: rowRetryQuota(nameRetriesLeft, regions.length - i - 1));
+              limit: rowRetryQuota(nameRetriesLeft, regions.length - i - 1),
+              settled: settledHeadings);
           for (final j in retryIndices) {
             nameRetriesLeft--;
             try {
@@ -242,13 +273,15 @@ class OcrService {
 
   /// Stable priority order within a row, retaining source order for ties.
   static List<int> selectHeadingRetries(List<String> columns,
-      List<GenealogyColumnLayout> layouts, {required int limit}) {
+      List<GenealogyColumnLayout> layouts,
+      {required int limit, Set<int> settled = const {}}) {
     if (columns.length != layouts.length) {
       throw ArgumentError('열과 표제 경계 수가 다릅니다.');
     }
     if (limit <= 0) return [];
     final candidates = <({int index, int priority})>[];
     for (var i = 0; i < columns.length; i++) {
+      if (settled.contains(i)) continue;
       final priority = headingRetryPriority(columns[i],
           heading: layouts[i].heading, startsLow: layouts[i].startsLow);
       if (priority != null) candidates.add((index: i, priority: priority));
@@ -261,6 +294,53 @@ class OcrService {
   }
 
   /// Heading retries supply names only; never import nearby life events.
+  /// 표제 열의 큰 글자를 한 줄로 늘어놓은 보기로 이름을 읽는다. 글자 수가 보기의
+  /// 글자 칸 수와 같을 때만 쓴다.
+  static Future<({String text, String guess, List<String> doubtful})?> readHeading(
+      Uint8List column, Future<HanjaReading?> Function(Uint8List view) read) async {
+    final marked = genealogyOcrHeadingStrip(column);
+    final tail = marked == null ? genealogyOcrNameStripTail(column) : null;
+    final names = marked == null ? genealogyOcrNameStrip(column) : null;
+    final view = marked?.image ?? names;
+    if (view == null) return null;
+    final reading = await read(view);
+    if (reading == null) return null;
+    final glyphs = reading.glyphs;
+    final markers = marked?.markers ?? 1;
+    final text = marked != null
+        ? structuredHeadingCandidate(reading.text, marked.markers, marked.names)
+        : tail != null && glyphs.length != tail.glyphs
+            ? null : reviewHeadingCandidate(reading.text);
+    if (text == null || text.length != glyphs.length - markers + 1 ||
+        glyphs.take(markers).any((glyph) => glyph.score < .8)) {
+      return null;
+    }
+    // 확실하지 않은 글자 하나는 짐작한 글자 대신 □로 남겨 사람이 채우게 한다.
+    final name = glyphs.sublist(markers);
+    if (name.where((glyph) => glyph.score < .8).length > 1) return null;
+    return (
+      text: text[0] + [for (final glyph in name)
+          glyph.score < .8 ? '□' : glyph.text].join(),
+      guess: text,
+      doubtful: [for (final glyph in name) if (glyph.score < .9) glyph.text],
+    );
+  }
+
+  /// 새 엔진의 열 판독과 표제 판독을 합친다. 둘 다 확실하지 않으면 null이며
+  /// 기존 엔진으로 읽는다.
+  static String? columnFromReading(HanjaReading reading,
+      ({String text, String guess, List<String> doubtful})? heading) {
+    if (heading == null) return reading.reliable ? reading.text : null;
+    // 이름 옆의 작은 한글 독음이나 권·쪽 표시는 낮은 확률의 글자로 읽힌다.
+    final sure = [for (final glyph in reading.glyphs)
+      if (glyph.score >= .8) glyph.text].join();
+    final after = sure.replaceFirst(RegExp(r'^[子女男]?[一二三四五六七八九十]*'), '');
+    if (!_detailMarker.hasMatch(after)) return heading.text;
+    // 이름과 기록이 한 열에 이어진 경우에는 열 전체가 확실할 때만 쓴다.
+    return reading.reliable && reading.text.startsWith(heading.text)
+        ? '${heading.text} ${reading.text.substring(heading.text.length)}' : null;
+  }
+
   static String? reviewHeadingCandidate(String raw) {
     final compact = raw.replaceAll(RegExp(r'\s+'), '');
     if (!RegExp(r'^[子女男][一-鿿]{1,4}$').hasMatch(compact) ||

@@ -446,6 +446,27 @@ img.Image _fit64(img.Image glyph) {
       interpolation: img.Interpolation.linear);
 }
 
+/// 글자가 하나뿐인 열에서 그 글자만 잘라 낸다. 글자가 더 있으면 null.
+Uint8List? genealogyOcrSingleGlyph(Uint8List bytes) {
+  final image = img.decodeImage(bytes);
+  if (image == null || image.width <= 24 || image.height <= 24) return null;
+  var left = image.width, right = -1, top = image.height, bottom = -1;
+  // 위아래 끝의 구획선은 빼고 찾는다.
+  for (var y = 18; y < image.height - 18; y++) {
+    for (var x = 12; x < image.width - 12; x++) {
+      if (img.getLuminance(image.getPixel(x, y)) >= 150) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  final width = right - left + 1;
+  final height = bottom - top + 1;
+  if (width < 12 || height < 12 || height > width * 1.5) return null;
+  return _stackStrip([img.copyCrop(image, x: left, y: top, width: width, height: height)]);
+}
+
 /// Reflow large heading glyphs into one horizontal line without rotating them.
 /// This is a second OCR view, never a replacement for the source image.
 Uint8List? genealogyOcrNameStrip(Uint8List bytes) {

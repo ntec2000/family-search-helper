@@ -1,0 +1,176 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
+import 'package:image/image.dart' as img;
+
+/// 한 글자의 판독과 모델이 준 확률.
+typedef HanjaGlyph = ({String text, double score});
+
+/// 모델 입력: 높이 48, 가로 [width]의 BGR 실수 배열(-1~1).
+typedef HanjaInput = ({Float32List data, int width});
+
+/// 한 줄(또는 세로 한 열)을 읽은 결과.
+class HanjaReading {
+  final List<HanjaGlyph> glyphs;
+  const HanjaReading(this.glyphs);
+
+  String get text => glyphs.map((glyph) => glyph.text).join();
+  double get lowest => glyphs.isEmpty ? 0
+      : glyphs.map((glyph) => glyph.score).reduce((a, b) => a < b ? a : b);
+  double get average => glyphs.isEmpty ? 0
+      : glyphs.fold<double>(0, (sum, glyph) => sum + glyph.score) / glyphs.length;
+
+  static final _foreign = RegExp(r'[぀-ヿA-Za-z]');
+
+  /// 모델 글자표에는 한글이 없다. 한글이 섞인 열은 가나·영문·낮은 확률로
+  /// 나타나므로 그때는 기존 엔진의 판독을 쓴다.
+  bool get reliable => average >= .9 && lowest >= .3 && !_foreign.hasMatch(text);
+
+  /// 채택한 열에서도 사람이 다시 볼 글자.
+  List<String> get doubtful =>
+      [for (final glyph in glyphs) if (glyph.score < .8) glyph.text];
+}
+
+/// PP-OCRv6 인식 모델로 한문 열을 읽는다. 사진은 기기 밖으로 나가지 않는다.
+class HanjaRecognizer {
+  HanjaRecognizer._(this._session, this._characters);
+
+  static const _model = 'assets/ocr/ppocrv6_small_top3.onnx';
+  static const _characterList = 'assets/ocr/ppocrv6_characters.txt';
+  static Future<HanjaRecognizer?>? _shared;
+
+  final OrtSession _session;
+  final List<String> _characters;
+
+  /// 모델을 쓸 수 없는 기기·브라우저에서는 null이며 기존 엔진만 쓴다.
+  static Future<HanjaRecognizer?> load() => _shared ??= _load();
+
+  static Future<HanjaRecognizer?> _load() async {
+    try {
+      final characters = (await rootBundle.loadString(_characterList)).split('\n');
+      return HanjaRecognizer._(
+          // 웹 플러그인은 이 값을 주소로 쓰므로 빌드 결과의 실제 경로를 넘긴다.
+          await OnnxRuntime().createSessionFromAsset(kIsWeb ? 'assets/$_model' : _model),
+          characters);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 세로 열은 왼쪽으로 눕혀 위→아래가 왼쪽→오른쪽이 되게 읽는다.
+  Future<HanjaReading?> read(Uint8List image, {required bool vertical}) async {
+    OrtValue? input;
+    var outputs = <String, OrtValue>{};
+    try {
+      final prepared = await compute(
+          vertical ? prepareVertical : prepareHorizontal, image);
+      input = await OrtValue.fromList(prepared.data, [1, 3, 48, prepared.width]);
+      outputs = await _session.run({_session.inputNames.first: input});
+      return decode(_numbers(await outputs['scores']!.asFlattenedList()),
+          _numbers(await outputs['indices']!.asFlattenedList()), _characters);
+    } catch (_) {
+      return null;
+    } finally {
+      await input?.dispose();
+      for (final value in outputs.values) {
+        await value.dispose();
+      }
+    }
+  }
+
+  static List<double> _numbers(List<dynamic> values) =>
+      [for (final value in values) (value as num).toDouble()];
+
+  static HanjaInput prepareVertical(Uint8List bytes) => _prepare(bytes, true);
+  static HanjaInput prepareHorizontal(Uint8List bytes) => _prepare(bytes, false);
+
+  /// 열 위·아래 끝에 남은 구획선은 一로 읽힌다. 열 폭을 거의 다 채우는 줄만
+  /// 지우며, 양옆에 여백이 있는 글자 一은 남긴다.
+  static void _eraseRules(img.Image image) {
+    const pad = 12; // 열 이미지를 만들 때 더한 여백
+    final inner = image.width - pad * 2;
+    if (inner < 8 || image.height < 60) return;
+    bool ruled(int y) {
+      var dark = 0;
+      for (var x = pad; x < pad + inner; x++) {
+        if (img.getLuminance(image.getPixel(x, y)) < 215) dark++;
+      }
+      return dark >= inner * .92;
+    }
+    void erase(Iterable<int> edge) {
+      final found = edge.where(ruled).toList();
+      for (final y in found) {
+        for (final row in [y - 1, y, y + 1]) {
+          for (var x = 0; x < image.width; x++) {
+            image.setPixelRgb(x, row, 255, 255, 255);
+          }
+        }
+      }
+    }
+    erase([for (var y = pad - 2; y < pad + 8; y++) y]);
+    erase([for (var y = image.height - pad - 8; y < image.height - pad + 2; y++) y]);
+  }
+
+  static HanjaInput _prepare(Uint8List bytes, bool vertical) {
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) throw const FormatException('열 이미지를 해독할 수 없습니다.');
+    if (vertical) _eraseRules(decoded);
+    final upright = vertical ? img.copyRotate(decoded, angle: -90) : decoded;
+    final width = (upright.width * 48 / upright.height).round().clamp(16, 3200);
+    final line = img.copyResize(upright, width: width, height: 48,
+        interpolation: upright.height > 48
+            ? img.Interpolation.average : img.Interpolation.linear);
+    // 짧은 줄은 오른쪽을 중간값(0)으로 채운다.
+    final padded = width < 160 ? 160 : width;
+    final data = Float32List(3 * 48 * padded);
+    const plane = 48;
+    for (var y = 0; y < 48; y++) {
+      for (var x = 0; x < width; x++) {
+        final pixel = line.getPixel(x, y);
+        final at = y * padded + x;
+        data[at] = pixel.b / 127.5 - 1;
+        data[plane * padded + at] = pixel.g / 127.5 - 1;
+        data[2 * plane * padded + at] = pixel.r / 127.5 - 1;
+      }
+    }
+    return (data: data, width: padded);
+  }
+
+  /// 모델은 일본식 약자를 먼저 고르는 일이 있다. 족보 인쇄 자형이 후보에 함께
+  /// 있을 때만 그 자형을 쓴다. 후보에 없으면 바꾸지 않는다.
+  static const _printedForms = {
+    '勲': '勳', '慎': '愼', '寛': '寬', '曽': '曾', '徳': '德', '恵': '惠',
+    '真': '眞', '静': '靜', '鉄': '鐵', '広': '廣', '沢': '澤', '栄': '榮',
+    '顕': '顯', '寿': '壽', '聡': '聰', '黒': '黑', '増': '增', '蔵': '藏',
+    '来': '來', '斉': '齊', '鎮': '鎭', '頼': '賴', '従': '從', '応': '應',
+  };
+
+  /// CTC 해독: 0번은 빈칸, 마지막 번호는 띄어쓰기이며 연속한 같은 번호는 한 글자다.
+  static HanjaReading decode(
+      List<double> scores, List<double> indices, List<String> characters) {
+    const top = 3;
+    final glyphs = <HanjaGlyph>[];
+    var previous = 0;
+    for (var at = 0; at + top <= indices.length; at += top) {
+      final index = indices[at].toInt();
+      if (index != 0 && index != previous && index <= characters.length) {
+        var text = characters[index - 1];
+        final printed = _printedForms[text];
+        if (printed != null) {
+          for (var other = at + 1; other < at + top; other++) {
+            final candidate = indices[other].toInt();
+            if (candidate > 0 && candidate <= characters.length &&
+                characters[candidate - 1] == printed && scores[other] >= .03) {
+              text = printed;
+            }
+          }
+        }
+        glyphs.add((text: text, score: scores[at]));
+      }
+      previous = index;
+    }
+    return HanjaReading(glyphs);
+  }
+}

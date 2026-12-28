@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// 업로드 키는 저장소에 두지 않는다. android/key.properties(로컬) 또는 CI 비밀값에서 읽고,
+// 키가 없으면 시험 설치용으로 디버그 키를 쓴다. 디버그 키로 만든 파일은 Play에 올릴 수 없다.
+val uploadKey = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -18,7 +27,7 @@ android {
     defaultConfig {
         applicationId = "com.peterchoi.familysearchhelper"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
@@ -29,9 +38,20 @@ android {
         abortOnError = false
     }
 
+    signingConfigs {
+        if (uploadKey.getProperty("storeFile") != null) {
+            create("upload") {
+                storeFile = file(uploadKey.getProperty("storeFile"))
+                storePassword = uploadKey.getProperty("storePassword")
+                keyAlias = uploadKey.getProperty("keyAlias")
+                keyPassword = uploadKey.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
             ndk { debugSymbolLevel = "none" }

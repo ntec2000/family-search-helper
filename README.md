@@ -17,7 +17,7 @@
 
 GitHub Actions의 `family-history-integrated-web` 아티팩트를 내려받아 압축을 푼 뒤 `start_integrated_web.cmd`를 실행합니다. Python 3.12 이상이 필요합니다. 첫 실행 시 RapidOCR 3.10.0과 모델을 내려받고, 정식 Flutter 웹 앱을 http://127.0.0.1:8765/ 에서 엽니다.
 
-정식 웹 앱의 OCR 요청은 같은 PC의 RapidOCR 서버로 전달됩니다. 별도로 호스팅한 웹에서는 기존 브라우저 Tesseract를 사용합니다. Android는 기존 ML Kit를 사용합니다. 이미지 확인 화면의 **한 글자 영역 재판독**은 선택 영역만 읽고 후보 복사 기능을 제공합니다. 모바일과 PC에서 같은 인물 검수·관계 검토 화면을 사용하며 저장소의 기기 간 동기화는 별도입니다.
+정식 웹 앱의 OCR 요청은 같은 PC의 RapidOCR 서버로 전달됩니다. 별도로 호스팅한 웹에서는 기존 브라우저 Tesseract를 사용합니다. Android는 ML Kit를 사용합니다. Android와 웹 모두 한문 열은 먼저 앱에 든 PP-OCRv6 소형 모델로 읽고, 확실하지 않은 열만 기존 엔진으로 읽습니다. 이미지 확인 화면의 **한 글자 영역 재판독**은 선택 영역만 읽고 후보 복사 기능을 제공합니다. 모바일과 PC에서 같은 인물 검수·관계 검토 화면을 사용하며 저장소의 기기 간 동기화는 별도입니다.
 
 ## 핵심 원칙
 
@@ -31,7 +31,7 @@ GitHub Actions의 `family-history-integrated-web` 아티팩트를 내려받아 �
 | # | 기능 | 설명 | 외부 연결 |
 |---|---|---|---|
 | 1 | 📷 족보 촬영/업로드 | 카메라 또는 갤러리 | ❌ |
-| 2 | 🔍 한자 OCR | ML Kit Chinese (온디바이스) | ❌ |
+| 2 | 🔍 한자 OCR | PP-OCRv6 + ML Kit Chinese (온디바이스) | ❌ |
 | 3 | 📖 한자→한글 음 | Unihan 8,528자 내장 | ❌ |
 | 4 | 📅 만세력 변환 | 양↔음력, 干支→연도 | ❌ |
 | 5 | 👤 인물 카드 | FamilySearch 호환 항목 | ❌ |
@@ -96,6 +96,7 @@ flutter build apk --release
 비상업적 가족역사사업 지원 프로젝트.
 - Unihan: © Unicode, Inc. (Unicode License)
 - ML Kit / Flutter: Apache 2.0 / BSD
+- PP-OCRv6 모델(PaddleOCR) / ONNX Runtime: Apache 2.0 / MIT
 - lunar: MIT
 
 - 족보 번역 규칙 적용 기록: `docs/jokbo-translation-rules.md` (v3.2)

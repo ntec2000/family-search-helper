@@ -126,7 +126,7 @@ class AboutScreen extends StatelessWidget {
             child: Column(
               children: [
                 _KV('프레임워크', 'Flutter 3.41 · Dart 3.11'),
-                _KV('OCR', 'Google ML Kit Text Recognition v2 16.0.1 (Chinese, 온디바이스 · 16KB 페이지 정렬)'),
+                _KV('OCR', 'Google ML Kit Text Recognition v2 16.0.1 (Chinese, 온디바이스 · 16KB 페이지 정렬) + PP-OCRv6 소형 한자 모델(ONNX Runtime, 온디바이스)'),
                 _KV('한자→한글 사전', '내장 9,000자+ · 한글 음(여러 음 포함)·뜻(訓) 수록'),
                 _KV('만세력', 'lunar Dart 패키지 (KASI 데이터, 1700-2100)'),
                 _KV('로컬 DB', 'SQLite (sqflite)'),
@@ -178,6 +178,7 @@ class AboutScreen extends StatelessWidget {
                     ver: 'v3.6.0',
                     date: '2026-12-29 · 두 개발본 통합',
                     items: [
+                      '기기 안에서 도는 한자 인식 모델(PP-OCRv6)을 추가해 한문 열과 표제 이름 판독 개선. 확실하지 않은 이름 글자는 □로 남기고 확인 필요로 표시',
                       '3.5.0의 할 일·중복 합치기·이름 목록 CSV와 개발본의 표제 재판독·검수 기록·인물별 서술을 한 앱으로 통합',
                       '원문의 이체자(尙·豊·峯)를 다른 글자로 바꾸지 않도록 정규화 규칙 수정',
                       '딸 이름 뒤에 夫로 남편을 적은 형식, 서기 연도를 적은 근래 형식, 증조부 이름 끝의 聘을 구분',
@@ -624,6 +625,8 @@ class AboutScreen extends StatelessWidget {
               '본 앱은 가족역사사업 지원 목적의 비상업적 프로젝트입니다.\n\n'
               '• Unihan Database: © Unicode, Inc. (Unicode License)\n'
               '• Google ML Kit: Apache License 2.0\n'
+              '• PaddleOCR PP-OCRv6 모델: Apache License 2.0\n'
+              '• ONNX Runtime: MIT License\n'
               '• Flutter / Dart: BSD 3-Clause\n'
               '• lunar (만세력): MIT\n'
               '• Noto Serif KR: SIL Open Font License\n\n'

@@ -18,6 +18,8 @@ dependencies:
   # ML Kit - compileSdk=34 호환 버전
   google_mlkit_text_recognition: ^0.15.1
   flutter_plugin_android_lifecycle: 2.0.20
+  # PP-OCRv6 한자 인식 모델 실행 (기기 안에서만 동작)
+  flutter_onnxruntime: 1.10.0
   sqflite: ^2.3.3
   path: ^1.9.0
   path_provider: ^2.1.4
@@ -47,3 +49,4 @@ flutter:
         - asset: assets/fonts/NotoSerifCJKkr-Regular.otf
   assets:
     - assets/dict/
+    - assets/ocr/

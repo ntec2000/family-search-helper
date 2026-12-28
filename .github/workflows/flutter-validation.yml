@@ -100,6 +100,23 @@ jobs:
         run: flutter pub get
       - name: Build debug APK
         run: flutter build apk --debug
+      - name: Build release bundle (debug key, build check only)
+        run: flutter build appbundle --release
+      - name: Check release permissions and 16 KB pages
+        run: |
+          set -e
+          manifest=$(find build/app/intermediates/merged_manifests/release -name AndroidManifest.xml | head -n 1)
+          grep -o 'uses-permission[^>]*android:name="[^"]*"' "$manifest"
+          if grep -E 'READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|RECORD_AUDIO' "$manifest"; then
+            echo 'ERROR: 스토어 제출본에 필요 없는 권한이 있습니다'; exit 1
+          fi
+          mkdir -p /tmp/aab && unzip -q build/app/outputs/bundle/release/app-release.aab 'base/lib/arm64-v8a/*' -d /tmp/aab
+          for so in /tmp/aab/base/lib/arm64-v8a/*.so; do
+            align=$(readelf -lW "$so" | awk '/LOAD/{print $NF}' | sort -u | head -n 1)
+            echo "$(basename "$so") $align"
+            case "$align" in 0x4000|0x10000) ;; *) echo 'ERROR: 16 KB 정렬이 아닙니다'; exit 1 ;; esac
+          done
+          ls -l build/app/outputs/bundle/release/ build/app/outputs/flutter-apk/
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4

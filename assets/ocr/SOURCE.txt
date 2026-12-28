@@ -1,0 +1,4 @@
+ppocrv6_small_top3.onnx, ppocrv6_characters.txt
+PaddleOCR PP-OCRv6 recognition (small), Apache-2.0, https://github.com/PaddlePaddle/PaddleOCR
+Taken from the PyPI package rapidocr 3.10.1 and converted with tools/build_hanja_ocr_model.py
+(half-precision weights, top 3 candidates as output).

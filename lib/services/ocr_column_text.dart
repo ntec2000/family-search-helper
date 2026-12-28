@@ -26,7 +26,7 @@ List<String> assembleOcrEntries(List<String> columns,
     }
     // 子坐午向 같은 묘지 표기와 干支의 子를 이름 표제로 보지 않는다.
     final adoptedHeading = RegExp(r'^[系繼]\s*子\s*(?![生卒字配墓忌父祖])[一-鿿]').hasMatch(text);
-    final personMarker = adoptedHeading || RegExp(r'^[子女男]\s*(?!坐|向|孫|女|男|配|字|號|墓|忌|生|卒|父|祖)[一-鿿]').hasMatch(text);
+    final personMarker = adoptedHeading || RegExp(r'^[子女男]\s*(?!坐|向|孫|女|男|配|字|號|墓|忌|生|卒|父|祖)[一-鿿□]').hasMatch(text);
     // Keep low person-like text in rawColumns only. Feeding it back into
     // the parser could attach its facts to either the wrong person or a new one.
     if (startsLow?[i] == true && personMarker) continue;
