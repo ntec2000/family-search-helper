@@ -145,6 +145,16 @@ class AboutScreen extends StatelessWidget {
               child: Column(
                 children: const [
                   _Hist(
+                    ver: 'v3.4.0',
+                    date: '2026-12-28',
+                    items: [
+                      '🛠 족보 샘플 오류 수정 — 성(姓)이 "이 邊"처럼 어긋나게 붙던 문제, 이름 첫 음절을 성으로 떼던 문제(賢東→현동) 해결',
+                      '🛠 字·날짜·차례 표기가 본명으로 저장되던 문제 수정, 배우자 본관·성씨 분리(交河盧氏), 처가 이름 경계 정리',
+                      '✨ OCR 향상 — 작은 사진 확대 기준 상향, 샤프닝 약화, PNG 전달, 이체자 정규화 추가',
+                    ],
+                  ),
+                  Divider(),
+                  _Hist(
                     ver: 'v3.0.1',
                     date: '2026-06-04',
                     items: [
