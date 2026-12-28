@@ -43,7 +43,7 @@ class AboutScreen extends StatelessWidget {
                 Text('Family Search Helper',
                     style: TextStyle(fontSize: 12, color: HanjiColors.mukSoft, letterSpacing: 2)),
                 SizedBox(height: 16),
-                Text('v3.0.1',
+                Text('v3.5.0',
                     style: TextStyle(fontSize: 14, color: HanjiColors.ju, letterSpacing: 2)),
               ],
             ),
@@ -145,12 +145,49 @@ class AboutScreen extends StatelessWidget {
               child: Column(
                 children: const [
                   _Hist(
+                    ver: 'v3.5.0',
+                    date: '2026-12-28',
+                    items: [
+                      '✨ 중복 후보 실제 합치기 — 할 일·중복 후보 화면에서 원본을 확인한 뒤 남길 기록을 골라 합칩니다. 자동 합치기·자동 삭제는 없습니다',
+                      '🛠 값이 서로 다르면 추측하지 않고 메모와 확인 필요로 남기고, 관계는 남길 기록으로 옮깁니다. 직전 합치기 되돌리기 버튼 추가',
+                      '🛠 앱 정보·설정 화면 버전 표시를 실제 버전 v3.5.0으로 수정',
+                    ],
+                  ),
+                  Divider(),
+                  _Hist(
                     ver: 'v3.4.0',
                     date: '2026-12-28',
                     items: [
                       '🛠 족보 샘플 오류 수정 — 성(姓)이 "이 邊"처럼 어긋나게 붙던 문제, 이름 첫 음절을 성으로 떼던 문제(賢東→현동) 해결',
                       '🛠 字·날짜·차례 표기가 본명으로 저장되던 문제 수정, 배우자 본관·성씨 분리(交河盧氏), 처가 이름 경계 정리',
                       '✨ OCR 향상 — 작은 사진 확대 기준 상향, 샤프닝 약화, PNG 전달, 이체자 정규화 추가',
+                    ],
+                  ),
+                  Divider(),
+                  _Hist(
+                    ver: 'v3.3.0',
+                    date: '2026-12-28',
+                    items: [
+                      '✨ 할 일·중복 후보 화면 — 확인 필요, 이름·세대·출생·출처가 비어 있는 인물을 모아 보여 줍니다',
+                      '✨ 중복 후보는 이름과 세대·출생·배우자·아버지 중 하나 이상이 함께 같을 때만 근거와 함께 제시합니다',
+                    ],
+                  ),
+                  Divider(),
+                  _Hist(
+                    ver: 'v3.2.0',
+                    date: '2026-12-28',
+                    items: [
+                      '📖 족보 번역 규칙 적용 — 원문 한자 보존, 불확실하면 해석을 비우고 확인 필요 표시, 추측 금지',
+                      '✨ 날짜·좌향 해석 강화와 OCR 읽기 순서·이미지 전처리 개선',
+                    ],
+                  ),
+                  Divider(),
+                  _Hist(
+                    ver: 'v3.1.0',
+                    date: '2026-12-27',
+                    items: [
+                      '✨ OCR 정규화 — 간체자·신자체 241자를 번체자로 복원하고 간지·날짜 혼동 보정',
+                      '✨ 이름 목록 CSV 내보내기와 날짜 파싱 버그 수정',
                     ],
                   ),
                   Divider(),
