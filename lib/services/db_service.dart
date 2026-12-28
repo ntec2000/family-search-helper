@@ -21,7 +21,7 @@ class DbService {
         (await getApplicationDocumentsDirectory()).path, 'family_search.db');
     _db = await openDatabase(
       path,
-      version: 10,
+      version: 11,
       onCreate: (db, v) async {
         await db.execute('''
           CREATE TABLE persons (
@@ -42,7 +42,7 @@ class DbService {
             children_ids TEXT, sons_in_law_ids TEXT, in_laws_ids TEXT,
             children_note TEXT, sons_in_law_note TEXT, in_laws_note TEXT,
             in_laws_spouse_note TEXT, reason_statement TEXT, note TEXT,
-            relation TEXT,
+            relation TEXT, review_flags TEXT,
             source_image_path TEXT, raw_text TEXT,
             source_document_path TEXT, source_page_number INTEGER,
             ocr_name_hanja TEXT, review_status TEXT, reviewed_at TEXT,
@@ -55,6 +55,20 @@ class DbService {
             'CREATE TABLE app_config (k TEXT PRIMARY KEY, v TEXT)');
       },
       onUpgrade: (db, oldV, newV) async {
+        if (oldV < 11) {
+          // 두 갈래 개발본이 같은 버전 8에 서로 다른 컬럼을 넣었다(원본 PDF 위치와
+          // 확인 필요 사유). 어느 쪽 앱에서 올라오든 빠진 컬럼만 채운다.
+          final schema = await db.rawQuery('PRAGMA table_info(persons)');
+          for (final (col, type) in const [
+            ('source_document_path', 'TEXT'),
+            ('source_page_number', 'INTEGER'),
+            ('review_flags', 'TEXT'),
+          ]) {
+            if (!schema.any((column) => column['name'] == col)) {
+              await db.execute('ALTER TABLE persons ADD COLUMN $col $type');
+            }
+          }
+        }
         if (oldV < 10) {
           // 검수 기록 컬럼 — 기존 인물은 '검수 전'으로 남기고 원문을 바꾸지 않는다.
           final schema = await db.rawQuery('PRAGMA table_info(persons)');
@@ -69,10 +83,6 @@ class DbService {
           if (!schema.any((column) => column['name'] == 'generated_name')) {
             await db.execute('ALTER TABLE persons ADD COLUMN generated_name TEXT');
           }
-        }
-        if (oldV < 8) {
-          await db.execute('ALTER TABLE persons ADD COLUMN source_document_path TEXT');
-          await db.execute('ALTER TABLE persons ADD COLUMN source_page_number INTEGER');
         }
         if (oldV < 2) {
           await db.execute(

@@ -48,7 +48,7 @@ void main() {
     expect(legacyPerson.rawText, '기존 원문 보존');
     expect(legacyPerson.reviewStatus, Person.reviewUnreviewed);
     expect(legacyPerson.ocrNameHanja, isNull);
-    expect(await service.db.getVersion(), 10);
+    expect(await service.db.getVersion(), 11);
   });
 
   tearDownAll(() async {

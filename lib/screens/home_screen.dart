@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/person.dart';
 import '../services/db_service.dart';
+import '../services/person_tasks.dart';
 import '../theme/traditional_theme.dart';
 import 'capture_screen.dart';
 import 'person_card_screen.dart';
@@ -16,6 +17,7 @@ import 'settings_screen.dart';
 import 'family_tree_screen.dart';
 import 'familysearch_login_screen.dart';
 import 'hanja_tools_screen.dart';
+import 'tasks_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -179,6 +181,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case 'tree':
         page = const FamilyTreeScreen();
         break;
+      case 'tasks':
+        page = const TasksScreen();
+        break;
       case 'lunar':
         page = const LunarConverterScreen();
         break;
@@ -234,6 +239,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     Icon(Icons.account_tree, color: HanjiColors.muk),
                     SizedBox(width: 12),
                     Text('가계도'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'tasks',
+                child: Row(
+                  children: [
+                    Icon(Icons.checklist, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('할 일·중복 후보'),
                   ],
                 ),
               ),
@@ -379,7 +394,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onSubmitted: (_) => _runSearch(),
               ),
             ),
-            _Banner(count: _persons.length),
+            _Banner(
+              count: _persons.length,
+              taskCount: _search.isEmpty
+                  ? buildPersonTasks(_persons).length
+                  : null,
+              onTasks: () => _openMenu('tasks'),
+            ),
             const SizedBox(height: 12),
             _persons.isEmpty
                 ? const _EmptyState()
@@ -467,7 +488,9 @@ class _WelcomePanel extends StatelessWidget {
 
 class _Banner extends StatelessWidget {
   final int count;
-  const _Banner({required this.count});
+  final int? taskCount;
+  final VoidCallback? onTasks;
+  const _Banner({required this.count, this.taskCount, this.onTasks});
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -488,13 +511,20 @@ class _Banner extends StatelessWidget {
             '등록된 인물 $count명',
             style: const TextStyle(color: HanjiColors.muk, fontSize: 14),
           ),
-          const Text(
-            '원문 대조 · 가족관계 검토',
-            style: TextStyle(
-              color: HanjiColors.mukSoft,
-              fontSize: 12,
-              letterSpacing: 1,
-            ),
+          if ((taskCount ?? 0) > 0)
+            TextButton.icon(
+              onPressed: onTasks,
+              icon: const Icon(Icons.checklist, size: 20),
+              label: Text('확인할 일 $taskCount건'),
+            )
+          else
+            const Text(
+              '원문 대조 · 가족관계 검토',
+              style: TextStyle(
+                color: HanjiColors.mukSoft,
+                fontSize: 12,
+                letterSpacing: 1,
+              ),
           ),
         ],
       ),

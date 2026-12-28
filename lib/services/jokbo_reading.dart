@@ -19,7 +19,8 @@ class JokboReading {
   /// Reads a whole number written with Han numerals, 1 to 39:
   /// 三, 十, 十三, 二十, 二十八, 廿八, 卄八, 三十. Null for anything else.
   static int? _number(String text) {
-    final t = text.replaceFirst(RegExp(r'^[廿卄]'), '二十');
+    final t = text.replaceFirst(RegExp(r'^[廿卄念]'), '二十')
+        .replaceFirst(RegExp(r'^卅'), '三十');
     if (t.isEmpty) return null;
     if (_digits.containsKey(t)) return _digits[t];
     final match = RegExp(r'^([二三])?十([一二三四五六七八九])?$').firstMatch(t);
@@ -56,7 +57,7 @@ class JokboReading {
       r'^(忌)?'
       r'([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])?年?'
       r'(?:(閏)?([正冬至臘腊一二三四五六七八九十]{1,3})月)?'
-      r'(?:初?([一二三四五六七八九十廿卄]{1,3})日?)?'
+      r'(?:初?([一二三四五六七八九十廿卄念卅]{1,3})日?)?'
       r'(生|卒|歿|没|終|忌)?$',
     ).firstMatch(text);
     if (match == null) return null;
@@ -107,6 +108,13 @@ class JokboReading {
   ];
   static const _compass = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
 
+  static const _graveNotes = {
+    '合窆': '합폄(부부 합장)', '合葬': '합장', '合墓': '합장', '合封': '합장',
+    '各葬': '각장(따로 모심)', '各窆': '각장(따로 모심)',
+    '雙墳': '쌍분', '双墳': '쌍분', '墓上同': '묘가 위와 같음',
+    '祔葬': '부장(조상 묘 곁에 모심)',
+  };
+
   static String _bearing(int index) =>
       _compass[(((index * 15) + 22) ~/ 45) % 8];
 
@@ -132,12 +140,22 @@ class JokboReading {
 
   /// Any reading that applies to one field value, for display beside it.
   static String? any(String? raw) {
-    final text = (raw ?? '').trim();
+    // The parser marks a death anniversary written without a year.
+    final text = (raw ?? '').replaceFirst(RegExp(r'\s*\(연도 미상\)\s*$'), '').trim();
     if (text.isEmpty) return null;
     final direct = date(text) ?? orientation(text);
     if (direct != null) return direct;
-    // A burial place often ends with its orientation: 墓 ○○ 子坐.
-    final tail = RegExp(r'(.坐(?:.向)?)$').firstMatch(text.replaceAll(RegExp(r'\s+'), ''));
-    return tail == null ? null : orientation(tail[1]);
+    // A burial place often ends with its orientation, and a shared grave is
+    // noted after it: 墓 ○○ 子坐, 墓 ○○ 壬坐合窆.
+    final place = text.replaceAll(RegExp(r'\s+'), '');
+    final tail = RegExp(r'(.坐(?:.向)?)(?:之?原)?(?:合窆|合葬|合墓|合封|雙墳|双墳|雙窆|各葬|各窆|祔葬|祔|祔左|祔右)*$')
+        .firstMatch(place);
+    final facing = tail == null ? null : orientation(tail[1]);
+    final graves = [
+      for (final entry in _graveNotes.entries)
+        if (place.contains(entry.key)) entry.value,
+    ];
+    if (facing == null && graves.isEmpty) return null;
+    return [if (facing != null) facing, ...graves].join(' · ');
   }
 }

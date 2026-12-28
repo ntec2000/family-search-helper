@@ -1278,12 +1278,15 @@ class _PersonList extends StatelessWidget {
               if (p.burialPlace != null) '墓 ${_a(p.burialPlace)}${_r(p.burialPlace)}',
               if (p.spouseHanja != null)
                 (isFemale ? '夫(사위) ' : '配 ') + _a(p.spouseHanja) +
-                    (p.spouseBongwan != null ? ' (${_a(p.spouseBongwan)})' : ''),
+                    (p.spouseBongwan != null &&
+                            !p.spouseHanja!.startsWith(p.spouseBongwan!)
+                        ? ' (${_a(p.spouseBongwan)})' : ''),
               if (!isFemale && p.spouseFather != null) '聘父(장인) ${_a(p.spouseFather)}',
               if (!isFemale && p.spouseGrandfather != null) '聘祖 ${_a(p.spouseGrandfather)}',
               if (!isFemale && p.spouseGreatGrandfather != null) '聘曾祖 ${_a(p.spouseGreatGrandfather)}',
               if (!isFemale && p.spouseMaternalGrandfather != null) '聘外祖 ${_a(p.spouseMaternalGrandfather)}',
               if (p.note != null) '※ ${p.note}',
+              if (p.reviewFlags.isNotEmpty) '⚠ 확인 필요: ${p.reviewFlags.join(', ')}',
               if (!relationshipMode) '[${_statusLabel(p.reviewStatus)}]',
               if (!relationshipMode && !saved && p.reviewStatus != Person.reviewReviewed)
                 ...ReviewQueue.flagsFor(p, persons, rawText: rawText)

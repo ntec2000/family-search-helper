@@ -27,7 +27,9 @@ class ReviewSummary {
 class ReviewQueue {
   static const _comparisonMarker = '\n[OCR 비교 결과 · 전체/세로 열]\n';
   static final _adoption = RegExp(r'出系|出后|出後|系子|繼子|继子|養子|养子|入系|爲後|為後');
-  static final _continuation = RegExp(r'見下|見後|見次|下見|續見|續於|接下|移錄');
+  static final _continuation = RegExp(r'見上|見下|未單|下續|續載|見後|見次|下見|續見|續於|接下|移錄');
+  static final _noHeir = RegExp(r'[無无]\s*[后後嗣子]|絶\s*嗣');
+  static final _remarried = RegExp(r'(?:繼|継|再|後|續|三)\s*配');
   static final _space = RegExp(r'\s+');
 
   /// 한 인물에 대한 검수 근거 목록. [rawText]는 OCR 화면 전체 원문이다.
@@ -78,6 +80,33 @@ class ReviewQueue {
     if (_continuation.hasMatch(source)) {
       flags.add(const ReviewFlag('continuation',
           '다른 페이지 이어짐 표기 — 이어지는 기록 확인'));
+    }
+    if (_noHeir.hasMatch(source)) {
+      flags.add(const ReviewFlag('no_heir',
+          '무후(無后) 표기 — 자녀 없음으로 단정하지 말고 원문 확인'));
+    }
+    if (_remarried.hasMatch(source)) {
+      flags.add(const ReviewFlag('remarriage',
+          '재혼 배우자 표기(繼配·再配 등) — 배우자별 기록을 원문으로 구분'));
+    }
+    if (RegExp(r'[□■]').hasMatch(source)) {
+      flags.add(const ReviewFlag('unread_glyph', '읽지 못한 글자(□) 있음 — 원본 사진 확인'));
+    }
+    // 두 글자 이름의 같은 글자 반복과 네 글자 이상 사위 이름은 OCR이 글자를
+    // 겹쳐 읽었거나 두 사람을 합친 경우가 많다. 지우지 않고 확인만 요청한다.
+    final spouse = (person.spouseHanja ?? '').replaceAll(_space, '');
+    if (RegExp(r'(.)\1').hasMatch(name)) {
+      flags.add(const ReviewFlag('repeated_glyph', '이름에 같은 글자가 이어짐 — 중복 판독인지 확인'));
+    }
+    if (person.gender == 'F' && spouse.length >= 4 &&
+        !RegExp(r'^(?:南宮|諸葛|皇甫|鮮于|司空|西門|東方)').hasMatch(spouse)) {
+      flags.add(const ReviewFlag('merged_name', '남편 이름이 네 글자 이상 — 두 사람이 합쳐졌는지 확인'));
+    }
+    final facing = RegExp(r'.\s*坐\s*.\s*向')
+        .firstMatch('${person.burialPlace ?? ''} ${person.burialOrientation ?? ''}')?.group(0);
+    if (facing != null && JokboReading.orientation(facing) == null) {
+      flags.add(ReviewFlag('orientation',
+          '좌향 「${facing.replaceAll(_space, '')}」이 마주 보는 방향이 아님 — 두 글자 판독 확인'));
     }
     // A stem followed by a branch of the other parity (甲丑) is not a real
     // sexagenary year: one of the two glyphs was very likely misread.

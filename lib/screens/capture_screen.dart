@@ -36,11 +36,61 @@ Uint8List _processImageBytes(Uint8List bytes) {
   if (w > 2400) {
     work = img.copyResize(work,
         width: 2400, interpolation: img.Interpolation.linear);
+  } else if (w > 0 && w < 2000) {
+    // v3.2 — 작은 사진은 키워 글자 획을 또렷하게 한다.
+    // v3.4 — 족보 한 면은 글자가 촘촘해 너비 2000px 미만이면
+    // 2000px까지(최대 2배) 키운다. 작은 글자 뭉개짐이 이름 오인식
+    // (炳→妖, 東→束 등)의 주요 원인으로 보였다. 실기기 확인 필요.
+    final target = w * 2 < 2000 ? w * 2 : 2000;
+    work = img.copyResize(work,
+        width: target, interpolation: img.Interpolation.cubic);
   }
   try {
     work = img.grayscale(work);
+    // v3.1 — 대비 스트레칭: 흐린 인쇄·사진의 밝기 범위를 0~255로 펴서
+    // 글자와 배경의 구분을 또렷하게 한다(OCR 정확도 향상).
+    // v3.2 — 극단값(먼지·반사광) 한 점에 끌려가지 않게 밝기 히스토그램의
+    // 아래·위 0.5% 지점을 기준으로 편다.
+    final hist = List<int>.filled(256, 0);
+    var total = 0;
+    for (final px in work) {
+      hist[px.r.toInt().clamp(0, 255)]++;
+      total++;
+    }
+    var lo = 0, hi = 255, acc = 0;
+    final cut = total ~/ 200; // 0.5%
+    for (var i = 0; i < 256; i++) {
+      acc += hist[i];
+      if (acc > cut) {
+        lo = i;
+        break;
+      }
+    }
+    acc = 0;
+    for (var i = 255; i >= 0; i--) {
+      acc += hist[i];
+      if (acc > cut) {
+        hi = i;
+        break;
+      }
+    }
+    if (hi > lo && (lo > 8 || hi < 247)) {
+      final scale = 255.0 / (hi - lo);
+      for (final px in work) {
+        final v = ((px.r.toInt() - lo) * scale).clamp(0, 255).toInt();
+        px.r = v;
+        px.g = v;
+        px.b = v;
+      }
+    }
+    // v3.2 — 가벼운 샤프닝으로 획 경계를 살린다.
+    // v3.4 — 기존 커널(중심 5)은 가는 획을 끊어 오인식을 늘릴 수 있어
+    // 중심 3·이웃 -0.5로 약하게 한다.
+    work = img.convolution(work,
+        filter: const [0, -0.5, 0, -0.5, 3, -0.5, 0, -0.5, 0], div: 1);
   } catch (_) {}
-  return Uint8List.fromList(img.encodeJpg(work, quality: 88));
+  // v3.4 — JPEG 압축 자국이 획 주변에 남지 않게 PNG로 넘긴다.
+  return Uint8List.fromList(img.encodePng(work));
 }
 
 class CaptureScreen extends StatefulWidget {

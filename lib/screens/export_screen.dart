@@ -14,6 +14,7 @@ import '../services/spouse_parent_text.dart';
 import '../services/gender_label.dart';
 import '../services/familysearch_record.dart';
 import '../services/familysearch_comparison_summary.dart';
+import '../services/name_list_export.dart';
 import '../services/hanja_dict.dart';
 import '../services/genealogy.dart';
 import '../services/unknown_spouse_name.dart';
@@ -98,6 +99,22 @@ class _State extends State<ExportScreen> {
     }
   }
 
+  /// v3.1 — 추출한 이름 목록 CSV 내보내기 (엑셀·시트 확인용)
+  Future<void> _exportCsv() async {
+    try {
+      final csv = NameListExport.toCsv(await DbService.instance.listPersons());
+      final filename = 'names_${DateTime.now().millisecondsSinceEpoch}.csv';
+      await Share.shareXFiles([
+        XFile.fromData(Uint8List.fromList(utf8.encode(csv)),
+            mimeType: 'text/csv', name: filename),
+      ], fileNameOverrides: [filename], subject: '족보 이름 목록');
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('이름 목록을 내보내지 못했습니다. 다시 시도해 주세요.')));
+    }
+  }
+
   /// 한자 → "한글 (한자)" 표기. 한자가 비어있으면 빈 문자열.
   // #3 한자(한글) 표기. 한자가 비어있으면 빈 문자열.
   static String _kh(String? hanja) {
@@ -173,6 +190,9 @@ class _State extends State<ExportScreen> {
         if ((p.note ?? '').isNotEmpty) buf.writeln('  특이사항  : ${p.note}');
         if ((p.reasonStatement ?? '').isNotEmpty) {
           buf.writeln('  근거      : ${p.reasonStatement}');
+        }
+        if (p.reviewFlags.isNotEmpty) {
+          buf.writeln('  확인 필요 : ${p.reviewFlags.join(', ')}');
         }
         buf.writeln();
         continue;
@@ -280,6 +300,9 @@ class _State extends State<ExportScreen> {
       if (p.inLawsNote != null) buf.writeln('  사돈      : ${p.inLawsNote}');
       if (p.inLawsSpouseNote != null) buf.writeln('  사돈부인  : ${p.inLawsSpouseNote}');
       if ((p.note ?? '').isNotEmpty) buf.writeln('  특이사항  : ${p.note}');
+      if (p.reviewFlags.isNotEmpty) {
+        buf.writeln('  확인 필요 : ${p.reviewFlags.join(', ')}');
+      }
       if ((p.reasonStatement ?? '').isNotEmpty) {
         buf.writeln('  근거      : ${p.reasonStatement}');
       }
@@ -663,6 +686,16 @@ class _State extends State<ExportScreen> {
                 subtitle: const Text('본인 → 아내 → 처가 → 자녀 → 딸·사위 순 · 연결한 가족관계만 사용'),
                 trailing: const Icon(Icons.visibility),
                 onTap: () => _previewText(narrative: true),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.table_chart, color: HanjiColors.muk),
+                title: const Text('이름 목록 CSV (.csv)'),
+                subtitle: const Text('추출한 이름·생졸·배우자를 표로 · 엑셀·시트 확인용'),
+                trailing: const Icon(Icons.download),
+                onTap: _exportCsv,
               ),
             ),
             const SizedBox(height: 8),

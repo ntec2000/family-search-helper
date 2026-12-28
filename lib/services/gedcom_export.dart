@@ -169,7 +169,7 @@ class GedcomExport {
         '배우자 조부': p.spouseGrandfather,
         '배우자 증조부': p.spouseGreatGrandfather,
         '배우자 외조부': p.spouseMaternalGrandfather,
-        '특이사항': p.note, '근거': p.reasonStatement,
+        '특이사항': p.note, '확인 필요': p.reviewFlags.join(', '), '근거': p.reasonStatement,
         '족보 원문': p.rawText, 'PDF 페이지': p.sourcePageNumber?.toString(),
       }.entries) {
         if (entry.value?.isNotEmpty == true) {

@@ -144,10 +144,7 @@ class NarrativeExport {
         ? (_t(p.spouseHangul).isNotEmpty ? _t(p.spouseHangul)
             : HanjaDict.instance.toHangul(wifeHanja))
         : (UnknownSpouseName.wifeDisplayName(p) ?? '이름 미상');
-    final origin = [
-      if (_t(p.spouseBongwan).isNotEmpty) _t(p.spouseBongwan),
-      if (wifeHanja.isNotEmpty) wifeHanja,
-    ].join(' ');
+    final origin = Genealogy.originWithLabel(p.spouseBongwan, wifeHanja);
     buf.writeln();
     buf.writeln('$self의 아내 이름: $wife${origin.isEmpty ? '' : ', $origin'}');
     buf.writeln(_lifeLine(p.spouseBirth, p.spouseDeath));
