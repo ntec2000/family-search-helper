@@ -1,10 +1,13 @@
 """앱에 넣는 한자 인식 모델(assets/ocr)을 다시 만든다.
 
 입력: PyPI rapidocr 3.10.1 wheel 안의 PP-OCRv6_rec_small.onnx (PaddleOCR, Apache-2.0)
+      Hugging Face PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx (Apache-2.0)의
+      inference.onnx와 글자표가 든 inference.yml
 출력: 반정밀도로 줄이고 상위 후보 3개만 내보내는 모델 + 글자표
 
     pip download --no-deps rapidocr==3.10.1
     python tools/build_hanja_ocr_model.py PP-OCRv6_rec_small.onnx assets/ocr
+    python tools/build_hanja_ocr_model.py inference.onnx assets/ocr inference.yml
 """
 import pathlib
 import sys
@@ -17,9 +20,19 @@ import numpy as np
 TOP = 3
 
 
-def build(source, target):
+def build(source, target, config=None):
     model = onnx.load(source)
-    characters = next(p.value for p in model.metadata_props if p.key == 'character')
+    if config:
+        import yaml
+        from onnx import version_converter
+        model = version_converter.convert_version(model, 11)  # 7판은 후보 수를 입력으로 못 받는다.
+        text = pathlib.Path(config).read_text(encoding='utf-8')
+        name = 'korean'
+        characters = [str(c) for c in yaml.safe_load(text)['PostProcess']['character_dict']]
+    else:
+        name = 'ppocrv6'
+        characters = next(p.value for p in model.metadata_props
+                          if p.key == 'character').splitlines()
     model = float16.convert_float_to_float16(model, keep_io_types=True)
     graph = model.graph
     del graph.value_info[:]  # 변환 전 형식이 남아 출력 형식과 어긋난다.
@@ -32,16 +45,17 @@ def build(source, target):
     ])
     del graph.output[:]
     graph.output.extend([
-        helper.make_tensor_value_info(name, TensorProto.FLOAT, [1, None, TOP])
-        for name in ('scores', 'indices')
+        helper.make_tensor_value_info(output, TensorProto.FLOAT, [1, None, TOP])
+        for output in ('scores', 'indices')
     ])
     del model.metadata_props[:]
+    model.ir_version = max(model.ir_version, 4)  # 3은 초기값을 입력으로도 요구한다.
     onnx.checker.check_model(model)
     target = pathlib.Path(target)
-    onnx.save(model, target / 'ppocrv6_small_top3.onnx')
-    (target / 'ppocrv6_characters.txt').write_text(
-        '\n'.join(characters.splitlines()), encoding='utf-8')
+    onnx.save(model, target / ('korean_top3.onnx' if config else 'ppocrv6_small_top3.onnx'))
+    (target / f'{name}_characters.txt').write_text(
+        '\n'.join(characters), encoding='utf-8')
 
 
 if __name__ == '__main__':
-    build(sys.argv[1], sys.argv[2])
+    build(*sys.argv[1:4])

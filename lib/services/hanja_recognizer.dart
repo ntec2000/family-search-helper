@@ -8,8 +8,12 @@ import 'package:image/image.dart' as img;
 /// 한 글자의 판독과 모델이 준 확률.
 typedef HanjaGlyph = ({String text, double score});
 
-/// 모델 입력: 높이 48, 가로 [width]의 BGR 실수 배열(-1~1).
-typedef HanjaInput = ({Float32List data, int width});
+/// 모델 입력: 높이 48, 가로 [width]의 BGR 실수 배열(-1~1). [used]는 그중 사진이
+/// 차지하는 비율이며 나머지는 채운 여백이다.
+typedef HanjaInput = ({Float32List data, int width, double used});
+
+/// 줄 안의 가로 위치 [at](0~1)에서 나온 후보. [first]는 새 글자의 1순위 판독이다.
+typedef GlyphCandidate = ({String text, double score, double at, bool first});
 
 /// 한 줄(또는 세로 한 열)을 읽은 결과.
 class HanjaReading {
@@ -37,22 +41,26 @@ class HanjaReading {
 class HanjaRecognizer {
   HanjaRecognizer._(this._session, this._characters);
 
-  static const _model = 'assets/ocr/ppocrv6_small_top3.onnx';
-  static const _characterList = 'assets/ocr/ppocrv6_characters.txt';
   static Future<HanjaRecognizer?>? _shared;
+  static Future<HanjaRecognizer?>? _korean;
 
   final OrtSession _session;
   final List<String> _characters;
 
   /// 모델을 쓸 수 없는 기기·브라우저에서는 null이며 기존 엔진만 쓴다.
-  static Future<HanjaRecognizer?> load() => _shared ??= _load();
+  static Future<HanjaRecognizer?> load() => _shared ??=
+      _load('assets/ocr/ppocrv6_small_top3.onnx', 'assets/ocr/ppocrv6_characters.txt');
 
-  static Future<HanjaRecognizer?> _load() async {
+  /// 한글·숫자를 읽는 모델. 글자표에 한자가 없어 [MixedColumn]에서 함께 쓴다.
+  static Future<HanjaRecognizer?> loadKorean() => _korean ??=
+      _load('assets/ocr/korean_top3.onnx', 'assets/ocr/korean_characters.txt');
+
+  static Future<HanjaRecognizer?> _load(String model, String characterList) async {
     try {
-      final characters = (await rootBundle.loadString(_characterList)).split('\n');
+      final characters = (await rootBundle.loadString(characterList)).split('\n');
       return HanjaRecognizer._(
           // 웹 플러그인은 이 값을 주소로 쓰므로 빌드 결과의 실제 경로를 넘긴다.
-          await OnnxRuntime().createSessionFromAsset(kIsWeb ? 'assets/$_model' : _model),
+          await OnnxRuntime().createSessionFromAsset(kIsWeb ? 'assets/$model' : model),
           characters);
     } catch (_) {
       return null;
@@ -60,7 +68,17 @@ class HanjaRecognizer {
   }
 
   /// 세로 열은 왼쪽으로 눕혀 위→아래가 왼쪽→오른쪽이 되게 읽는다.
-  Future<HanjaReading?> read(Uint8List image, {required bool vertical}) async {
+  Future<HanjaReading?> read(Uint8List image, {required bool vertical}) =>
+      _run(image, vertical, (output) =>
+          decode(output.scores, output.indices, _characters));
+
+  /// 가로 한 줄에서 위치마다 나온 후보 글자를 모두 돌려준다.
+  Future<List<GlyphCandidate>?> candidates(Uint8List image) =>
+      _run(image, false, (output) => decodeCandidates(
+          output.scores, output.indices, _characters, used: output.used));
+
+  Future<T?> _run<T>(Uint8List image, bool vertical,
+      T Function(({List<double> scores, List<double> indices, double used})) use) async {
     OrtValue? input;
     var outputs = <String, OrtValue>{};
     try {
@@ -68,8 +86,11 @@ class HanjaRecognizer {
           vertical ? prepareVertical : prepareHorizontal, image);
       input = await OrtValue.fromList(prepared.data, [1, 3, 48, prepared.width]);
       outputs = await _session.run({_session.inputNames.first: input});
-      return decode(_numbers(await outputs['scores']!.asFlattenedList()),
-          _numbers(await outputs['indices']!.asFlattenedList()), _characters);
+      return use((
+        scores: _numbers(await outputs['scores']!.asFlattenedList()),
+        indices: _numbers(await outputs['indices']!.asFlattenedList()),
+        used: prepared.used,
+      ));
     } catch (_) {
       return null;
     } finally {
@@ -135,7 +156,7 @@ class HanjaRecognizer {
         data[2 * plane * padded + at] = pixel.r / 127.5 - 1;
       }
     }
-    return (data: data, width: padded);
+    return (data: data, width: padded, used: width / padded);
   }
 
   /// 모델은 일본식 약자를 먼저 고르는 일이 있다. 족보 인쇄 자형이 후보에 함께
@@ -172,5 +193,28 @@ class HanjaRecognizer {
       previous = index;
     }
     return HanjaReading(glyphs);
+  }
+
+  /// 칸별로 두 모델을 견주려면 1순위에서 밀린 글자와 위치도 필요하다.
+  static List<GlyphCandidate> decodeCandidates(
+      List<double> scores, List<double> indices, List<String> characters,
+      {double used = 1}) {
+    const top = 3;
+    final result = <GlyphCandidate>[];
+    final steps = indices.length ~/ top;
+    var previous = 0;
+    for (var step = 0; step < steps; step++) {
+      final position = (step + .5) / steps / used;
+      for (var rank = 0; rank < top; rank++) {
+        final index = indices[step * top + rank].toInt();
+        final score = scores[step * top + rank];
+        if (index > 0 && index <= characters.length && score > .02) {
+          result.add((text: characters[index - 1], score: score, at: position,
+              first: rank == 0 && index != previous));
+        }
+      }
+      previous = indices[step * top].toInt();
+    }
+    return result;
   }
 }

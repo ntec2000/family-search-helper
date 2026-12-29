@@ -1,6 +1,7 @@
 import 'package:uuid/uuid.dart';
 import '../models/person.dart';
 import 'hanja_dict.dart';
+import 'lunar_service.dart';
 import 'genealogy.dart';
 import 'surname_review.dart';
 import 'ocr_text_normalizer.dart';
@@ -268,6 +269,7 @@ class JokboParser {
     // ML Kit이 간체자로 읽은 글자(号·显·庆)와 간지·날짜의 닮은 글자(己已)를
     // 파싱용 문자열에서만 되돌린다. 인쇄에 쓰이는 이체자(尙·豊·峯)는 바꾸지 않는다.
     s = OcrTextNormalizer.restoreForms(s);
+    s = _dropRepeatedReadings(s);
     // 세로 OCR은 간지와 날짜 숫자를 글자별로 나누기도 한다. 원문은
     // Person.rawText에 보존하고, 파싱용 문자열에서만 구조 토큰을 복원한다.
     s = s.replaceAllMapped(_spacedGanzhi, (m) => '${m[1]}${m[2]}');
@@ -279,6 +281,42 @@ class JokboParser {
         (m) => m[0]!.replaceAll(RegExp(r'\s+'), ''));
     s = s.replaceAll(RegExp(r'\s+'), ' ');
     return s;
+  }
+
+  static final _glossed = RegExp(
+      r'(夫\s*)?([가-힣□]{1,10})\s*[(（]\s*([\u3400-\u9FFF\uF900-\uFAFF]{1,10})\s*[)）]');
+
+  /// 한글로 풀어 쓴 족보는 같은 말을 이씨(李氏)·임진(壬辰)처럼 두 번 적는다.
+  /// 괄호 앞 한글이 그 한자의 음일 때만 한글 쪽을 빼서 한문 기록과 같은 모양으로
+  /// 읽는다. 夫 뒤의 남편 이름은 본관을 함께 적은 따로 읽는 형식이라 그대로 둔다.
+  static String _dropRepeatedReadings(String text) =>
+      text.replaceAllMapped(_glossed, (match) {
+        final hangul = match[2]!, hanja = match[3]!;
+        if (match[1] != null || hangul.length < hanja.length) return match[0]!;
+        final at = hangul.length - hanja.length;
+        // 한글에서 못 읽은 칸(이□(李氏))은 나머지 음이 맞으면 같은 말로 본다.
+        if (!RegExp(r'[가-힣]').hasMatch(hangul.substring(at))) return match[0]!;
+        for (var index = 0; index < hanja.length; index++) {
+          if (hangul[at + index] == '□') continue;
+          final written = _withoutInitialRule(hangul[at + index]);
+          if (!HanjaDict.instance.readingsAll(hanja[index])
+              .any((reading) => _withoutInitialRule(reading) == written)) {
+            return match[0]!;
+          }
+        }
+        return '${hangul.substring(0, at)}$hanja';
+      });
+
+  /// 량·양, 로·노처럼 두음법칙으로 달라지는 음을 같은 글자로 맞춘다.
+  static String _withoutInitialRule(String syllable) {
+    if (syllable.length != 1) return syllable;
+    final code = syllable.codeUnitAt(0) - 0xAC00;
+    if (code < 0 || code >= 11172) return syllable;
+    var initial = code ~/ 588;
+    final vowel = code % 588 ~/ 28;
+    if (initial == 5) initial = 2; // ㄹ → ㄴ
+    if (initial == 2 && const {2, 6, 7, 12, 17, 20}.contains(vowel)) initial = 11;
+    return String.fromCharCode(0xAC00 + initial * 588 + code % 588);
   }
 
   static final _ocrNoiseSymbols = RegExp(r'[_＿=＝~～『』「」]');
@@ -758,6 +796,19 @@ class JokboParser {
       person.deathDateSolar = written?.solar;
       person.deathDateLunar = written?.solar == null ? written?.text : null;
     }
+    person.birthDateLunar ??= person.birthDateSolar == null
+        ? _markedGanzhiYear(part, '生') : null;
+    person.deathDateLunar ??= person.deathDateSolar == null
+        ? _markedGanzhiYear(part, '卒') : null;
+  }
+
+  /// 한글로 풀어 쓴 기록은 `卒 壬辰년`처럼 표지를 앞에 적는다. 앞에 붙은 왕력은
+  /// 원문에 남아 있으며, 월·일은 음력·양력을 알 수 없어 연도만 옮긴다.
+  static String? _markedGanzhiYear(String part, String marker) {
+    final match = RegExp('$marker[^生卒墓配忌0-9]{0,14}?([$_gan][$_ji])\\s*년')
+        .firstMatch(part);
+    return match == null || !LunarService.isValidGanzhi(match[1]!)
+        ? null : '${match[1]}年 $marker';
   }
 
   /// 표지가 앞에 오고 서기 연도를 적은 근래 족보 형식:

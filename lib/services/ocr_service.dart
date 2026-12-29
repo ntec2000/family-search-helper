@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb, compute;
 import 'hanja_recognizer.dart';
+import 'mixed_column.dart';
 import 'image_store.dart';
 import 'ocr_regions.dart';
 import 'ocr_column_text.dart';
@@ -94,6 +95,7 @@ class OcrService {
     }
     if (regions.length < 2) return useSegmentedOrWhole(wholePage, [], []);
     final recognizer = await HanjaRecognizer.load();
+    final korean = recognizer == null ? null : await HanjaRecognizer.loadKorean();
     final texts = <String>[];
     final rawColumns = <String>[];
     final generationLabels = <String?>[];
@@ -108,6 +110,7 @@ class OcrService {
       if (columns.isNotEmpty) {
         final layouts = await compute(genealogyOcrColumnLayouts, columns);
         final settledHeadings = <int>{};
+        final smallReadings = <int, String>{};
         final columnTexts = await readColumnsOrNull(columns.length, (j) async {
           onProgress?.call('구획 ${i + 1}/${regions.length} · 세로 열 ${j + 1}/${columns.length} 인식 중...');
           var reading = await recognizer?.read(columns[j], vertical: true);
@@ -115,6 +118,23 @@ class OcrService {
             // 한 글자만 있는 열은 눕히면 못 읽는 일이 있어 바로 세워 읽는다.
             final glyph = await compute(genealogyOcrSingleGlyph, columns[j]);
             if (glyph != null) reading = await recognizer!.read(glyph, vertical: false);
+          }
+          if (korean != null && !layouts[j].heading &&
+              (reading == null || !reading.reliable ||
+                  await MixedColumn.hasMoreCells(columns[j], reading.text))) {
+            final mixed = await MixedColumn.read(columns[j], recognizer!, korean);
+            if (mixed != null) smallReadings[j] = mixed.text;
+            final settled = reading?.reliable ?? false;
+            // 웹의 Tesseract는 이런 열을 엉뚱한 한자로 채운다. ML Kit과는 견주어 보지
+            // 못했으므로 Android에서는 확실한 열만 바꾼다.
+            if (mixed != null && (mixed.reliable
+                ? mixed.koreanCells > 0 || !settled
+                : kIsWeb && !settled && mixed.usable)) {
+              if (mixed.doubtful.isNotEmpty) {
+                rawColumns.add('[구획 ${i + 1} · 열 ${j + 1} 판독 확신 낮은 글자] ${mixed.doubtful.join(' ')}');
+              }
+              return mixed.cautious;
+            }
           }
           if (reading != null) {
             final heading = layouts[j].heading
@@ -142,6 +162,13 @@ class OcrService {
         });
         if (columnTexts != null && hasReadableText(columnTexts)) {
           rawColumns.add(columnTexts.join('\n'));
+          // 한자 옆에 작게 단 한글 음은 원문 기록에는 남기고 본문에서만 뺀다.
+          for (final MapEntry(key: j, value: small) in smallReadings.entries) {
+            if (j + 1 < columnTexts.length &&
+                MixedColumn.isReadingOf(small, columnTexts[j + 1])) {
+              columnTexts[j] = '';
+            }
+          }
           final retryIndices = selectHeadingRetries(columnTexts, layouts,
               limit: rowRetryQuota(nameRetriesLeft, regions.length - i - 1),
               settled: settledHeadings);
