@@ -1,9 +1,13 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:image/image.dart' as img;
+
+import 'hanja_dict.dart';
+import 'printed_hanja_forms.dart';
 
 /// 한 글자의 판독과 모델이 준 확률.
 typedef HanjaGlyph = ({String text, double score});
@@ -18,7 +22,39 @@ typedef GlyphCandidate = ({String text, double score, double at, bool first});
 /// 한 줄(또는 세로 한 열)을 읽은 결과.
 class HanjaReading {
   final List<HanjaGlyph> glyphs;
-  const HanjaReading(this.glyphs);
+
+  /// 글자마다 1순위에서 밀린 후보. [glyphs]와 차례가 같거나 비어 있다.
+  final List<List<String>> others;
+  const HanjaReading(this.glyphs, [this.others = const []]);
+
+  /// 한자 옆에 인쇄된 한글 음 [sounds]로 자신 없는 글자를 가려낸다.
+  ///
+  /// 음과 한자의 수가 같고 글자 열에 일곱이 음과 맞을 때만 쓴다. 음이 어긋난 글자에
+  /// 한해, 모델이 낸 다른 후보 가운데 음이 맞는 것이 하나뿐이면 그
+  /// 후보로 바꾼다. 후보에 없는 글자를 만들어 내지 않는다.
+  HanjaReading checkedBySounds(String sounds) {
+    if (others.length != glyphs.length || sounds.length != glyphs.length ||
+        glyphs.length < 2) {
+      return this;
+    }
+    final dict = HanjaDict.instance;
+    bool fits(String hanja, int at) => dict.readingsAll(hanja).any((reading) =>
+        withoutInitialRule(reading) == withoutInitialRule(sounds[at]));
+    var agreed = 0;
+    for (var at = 0; at < glyphs.length; at++) {
+      if (fits(glyphs[at].text, at)) agreed++;
+    }
+    if (agreed < glyphs.length * .7) return this;
+    return HanjaReading([
+      for (var at = 0; at < glyphs.length; at++)
+        if (!fits(glyphs[at].text, at) &&
+            others[at].where((other) => fits(other, at)).length == 1)
+          (text: others[at].firstWhere((other) => fits(other, at)),
+            // 사람이 다시 볼 글자로 남긴다.
+            score: .75)
+        else glyphs[at],
+    ], others);
+  }
 
   String get text => glyphs.map((glyph) => glyph.text).join();
   double get lowest => glyphs.isEmpty ? 0
@@ -159,40 +195,48 @@ class HanjaRecognizer {
     return (data: data, width: padded, used: width / padded);
   }
 
+
   /// 모델은 일본식 약자를 먼저 고르는 일이 있다. 족보 인쇄 자형이 후보에 함께
   /// 있을 때만 그 자형을 쓴다. 후보에 없으면 바꾸지 않는다.
-  static const _printedForms = {
-    '勲': '勳', '慎': '愼', '寛': '寬', '曽': '曾', '徳': '德', '恵': '惠',
-    '真': '眞', '静': '靜', '鉄': '鐵', '広': '廣', '沢': '澤', '栄': '榮',
-    '顕': '顯', '寿': '壽', '聡': '聰', '黒': '黑', '増': '增', '蔵': '藏',
-    '来': '來', '斉': '齊', '鎮': '鎭', '頼': '賴', '従': '從', '応': '應',
-  };
-
+  ///
   /// CTC 해독: 0번은 빈칸, 마지막 번호는 띄어쓰기이며 연속한 같은 번호는 한 글자다.
   static HanjaReading decode(
       List<double> scores, List<double> indices, List<String> characters) {
     const top = 3;
     final glyphs = <HanjaGlyph>[];
+    final others = <List<String>>[];
     var previous = 0;
     for (var at = 0; at + top <= indices.length; at += top) {
       final index = indices[at].toInt();
       if (index != 0 && index != previous && index <= characters.length) {
         var text = characters[index - 1];
-        final printed = _printedForms[text];
-        if (printed != null) {
-          for (var other = at + 1; other < at + top; other++) {
-            final candidate = indices[other].toInt();
-            if (candidate > 0 && candidate <= characters.length &&
-                characters[candidate - 1] == printed && scores[other] >= .03) {
-              text = printed;
-            }
+        var score = scores[at];
+        // 鎮과 鎭은 같은 글자의 두 자형이다. 확률이 둘로 갈려 확실한 글자까지 □로
+        // 비우지 않도록 합쳐서 본다.
+        for (var other = at + 1; other < at + top; other++) {
+          final candidate = indices[other].toInt();
+          if (candidate <= 0 || candidate > characters.length ||
+              scores[other] < .03) {
+            continue;
           }
+          final form = characters[candidate - 1];
+          if (printedHanjaForms[text] == form) {
+            text = form;
+          } else if (printedHanjaForms[form] != text) {
+            continue;
+          }
+          score = math.min(1, score + scores[other]);
         }
-        glyphs.add((text: text, score: scores[at]));
+        glyphs.add((text: text, score: score));
+        others.add([
+          for (var other = at + 1; other < at + top; other++)
+            if (indices[other] > 0 && indices[other] <= characters.length &&
+                scores[other] >= .005) characters[indices[other].toInt() - 1],
+        ]);
       }
       previous = index;
     }
-    return HanjaReading(glyphs);
+    return HanjaReading(glyphs, others);
   }
 
   /// 칸별로 두 모델을 견주려면 1순위에서 밀린 글자와 위치도 필요하다.

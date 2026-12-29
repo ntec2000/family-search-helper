@@ -97,6 +97,7 @@ flutter build apk --release
 - Unihan: © Unicode, Inc. (Unicode License)
 - ML Kit / Flutter: Apache 2.0 / BSD
 - PP-OCRv6·PP-OCRv5 Korean 모델(PaddleOCR) / ONNX Runtime: Apache 2.0 / MIT
+- 이체자 짝(OpenCC JPVariants에서 고름): Apache 2.0
 - lunar: MIT
 
 - 족보 번역 규칙 적용 기록: `docs/jokbo-translation-rules.md` (v3.2)

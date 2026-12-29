@@ -119,6 +119,12 @@ class OcrService {
             final glyph = await compute(genealogyOcrSingleGlyph, columns[j]);
             if (glyph != null) reading = await recognizer!.read(glyph, vertical: false);
           }
+          // 바로 오른쪽 열이 이 열의 음을 작게 단 줄이면 자신 없는 글자를 음과 견준다.
+          final printed = smallReadings[j - 1];
+          if (reading != null && printed != null) {
+            reading = reading.checkedBySounds(
+                printed.replaceAll(RegExp(r'[^가-힣]'), ''));
+          }
           if (korean != null && !layouts[j].heading &&
               (reading == null || !reading.reliable ||
                   await MixedColumn.hasMoreCells(columns[j], reading.text))) {
@@ -133,15 +139,20 @@ class OcrService {
               if (mixed.doubtful.isNotEmpty) {
                 rawColumns.add('[구획 ${i + 1} · 열 ${j + 1} 판독 확신 낮은 글자] ${mixed.doubtful.join(' ')}');
               }
-              return mixed.cautious;
+              // 이름 아래 작은 글이 두 줄로 나란할 때만 이름과 나눈다.
+              return splitHeadingNote(mixed.cautious,
+                  await compute(genealogyOcrNoteStart, columns[j]), beside: true);
             }
           }
           if (reading != null) {
             final heading = layouts[j].heading
                 ? await readHeading(columns[j],
                     (view) => recognizer!.read(view, vertical: false)) : null;
-            final text = columnFromReading(reading, heading);
+            var text = columnFromReading(reading, heading);
             if (text != null) {
+              if (heading == null && layouts[j].heading) {
+                text = await _separateNote(text, columns[j]);
+              }
               if (heading != null) {
                 settledHeadings.add(j);
                 if (heading.guess != heading.text &&
@@ -157,15 +168,19 @@ class OcrService {
               return text;
             }
           }
-          return (await recognize(await storeImageBytes(columns[j], extension: 'png'),
+          final text = (await recognize(await storeImageBytes(columns[j], extension: 'png'),
               singleColumn: true)).text;
+          return layouts[j].heading ? await _separateNote(text, columns[j]) : text;
         });
         if (columnTexts != null && hasReadableText(columnTexts)) {
           rawColumns.add(columnTexts.join('\n'));
           // 한자 옆에 작게 단 한글 음은 원문 기록에는 남기고 본문에서만 뺀다.
           for (final MapEntry(key: j, value: small) in smallReadings.entries) {
             if (j + 1 < columnTexts.length &&
-                MixedColumn.isReadingOf(small, columnTexts[j + 1])) {
+                (MixedColumn.isReadingOf(small, columnTexts[j + 1]) ||
+                    MixedColumn.mostlyHangul(small, columnTexts[j + 1]) &&
+                        await compute(genealogyOcrIsBeside,
+                            (small: columns[j], body: columns[j + 1])))) {
               columnTexts[j] = '';
             }
           }
@@ -243,6 +258,7 @@ class OcrService {
     }
   }
 
+  static final _adoptedHeading = RegExp(r'^[系繼]子');
   static final _barePersonMarker = RegExp(r'^[子女男]$');
   static const _flatGlyphs = '一二三工上下士土王丁干小';
   static final _shortPersonName = RegExp(r'^[子女男][一-鿿]{1,3}$');
@@ -338,7 +354,9 @@ class OcrService {
         ? structuredHeadingCandidate(reading.text, marked.markers, marked.names)
         : tail != null && glyphs.length != tail.glyphs
             ? null : reviewHeadingCandidate(reading.text);
-    if (text == null || text.length != glyphs.length - markers + 1 ||
+    // 표시는 子·女·婿 한 글자이거나 系子 두 글자다.
+    final lead = text == null ? 0 : _adoptedHeading.hasMatch(text) ? 2 : 1;
+    if (text == null || text.length != glyphs.length - markers + lead ||
         glyphs.take(markers).any((glyph) => glyph.score < .8)) {
       return null;
     }
@@ -346,7 +364,7 @@ class OcrService {
     final name = glyphs.sublist(markers);
     if (name.where((glyph) => glyph.score < .8).length > 1) return null;
     return (
-      text: text[0] + [for (final glyph in name)
+      text: text.substring(0, lead) + [for (final glyph in name)
           glyph.score < .8 ? '□' : glyph.text].join(),
       guess: text,
       doubtful: [for (final glyph in name) if (glyph.score < .9) glyph.text],
@@ -361,16 +379,39 @@ class OcrService {
     // 이름 옆의 작은 한글 독음이나 권·쪽 표시는 낮은 확률의 글자로 읽힌다.
     final sure = [for (final glyph in reading.glyphs)
       if (glyph.score >= .8) glyph.text].join();
-    final after = sure.replaceFirst(RegExp(r'^[子女男]?[一二三四五六七八九十]*'), '');
+    final after = sure.replaceFirst(RegExp(r'^(?:子[系繼]|[系繼]子|[子女男婿壻])?[一二三四五六七八九十]*'), '');
     if (!_detailMarker.hasMatch(after)) return heading.text;
     // 이름과 기록이 한 열에 이어진 경우에는 열 전체가 확실할 때만 쓴다.
     return reading.reliable && reading.text.startsWith(heading.text)
         ? '${heading.text} ${reading.text.substring(heading.text.length)}' : null;
   }
 
+  /// 이름 아래에 작게 적은 자·호나 쪽 표시(見上十三)가 이름 끝에 붙어 읽힌다. 큰 글자
+  /// 수 [length]를 알 때 그 뒤를 띄어 이름과 나눈다. 글자를 지우거나 바꾸지 않는다.
+  /// [beside]는 두 줄로 나란한 작은 글이 확인되어 [length]가 확실하다는 뜻이다.
+  static String splitHeadingNote(String text, int? length, {bool beside = false}) {
+    if (length == null || length < 2) return text;
+    final head = RegExp(r'^\s*(?:子[系繼]|[系繼]子|[子女男婿壻])[一-鿿□]+').firstMatch(text)?[0];
+    final name = head?.trimLeft();
+    if (head == null || name == null || name.length <= length ||
+        // 一·三 같은 납작한 글자는 큰 글자로 세지 못했을 수 있다.
+        (!beside && _flatGlyphs.contains(name[length])) ||
+        _detailMarker.hasMatch(name.substring(RegExp(r'^[系繼]子|^子[系繼]').hasMatch(name) ? 2 : 1, length))) {
+      return text;
+    }
+    return '${name.substring(0, length)} ${name.substring(length)}${text.substring(head.length)}';
+  }
+
+  static Future<String> _separateNote(String text, Uint8List column) async {
+    final beside = await compute(genealogyOcrNoteStart, column);
+    return splitHeadingNote(text, beside ?? await compute(genealogyOcrHeadingLength, column),
+        beside: beside != null);
+  }
+
   static String? reviewHeadingCandidate(String raw) {
     final compact = raw.replaceAll(RegExp(r'\s+'), '');
-    if (!RegExp(r'^[子女男][一-鿿]{1,4}$').hasMatch(compact) ||
+    // 婿 뒤에는 성까지 갖춘 사위 이름이 온다.
+    if (!RegExp(r'^(?:[子女男][一-鿿]{1,4}|[婿壻][一-鿿]{2,4})$').hasMatch(compact) ||
         _detailMarker.hasMatch(compact.substring(1))) {
       return null;
     }
@@ -598,6 +639,13 @@ class OcrService {
     final compact = retry.replaceAll(RegExp(r'[^一-鿿]'), '');
     if (compact.length != markers + names) return null;
     final row = compact.substring(0, markers);
+    // 양자는 系子를 이름 위에 나란히 찍는다. 옛 책은 오른쪽부터 읽으므로 보기에서는
+    // 子系 순서로 나온다.
+    if (RegExp(r'^(?:子[系繼]|[系繼]子)$').hasMatch(row)) {
+      final name = compact.substring(markers);
+      return names > 3 || _detailMarker.hasMatch(name) ? null
+          : '${row.replaceAll('子', '')}子$name';
+    }
     // 字 and 子 differ by one stroke; in the marker row, followed by a
     // birth-order numeral, only 子 can stand there.
     final marker = row[0] == '字' && RegExp(r'^字[一二三四五六七八九十]+$').hasMatch(row)
@@ -637,6 +685,10 @@ class OcrService {
   /// The first pass always stays in the raw OCR record.
   static String? applyStructuredHeading(String first, String? candidate) {
     if (candidate == null || !lacksHeadingName(first)) return null;
+    if (_adoptedHeading.hasMatch(candidate)) {
+      return _detailMarker.hasMatch(first.replaceFirst(
+          RegExp(r'^\s*(?:子\s*[系繼]|[系繼]\s*子|子)'), '')) ? '$candidate\n$first' : candidate;
+    }
     // The heading's own leading marker is not a detail marker.
     final body = first.replaceFirst(RegExp(r'^[\s|｜·,，:：;；~～_＿=＝『』「」]*[子女男]?'), '');
     // A first pass that already read a name of the same length, agreeing on

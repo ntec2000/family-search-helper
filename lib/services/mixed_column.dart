@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 
 import 'hanja_dict.dart';
 import 'hanja_recognizer.dart';
+import 'printed_hanja_forms.dart';
 
 /// 열 안의 글자 한 칸. 괄호는 모양으로 알아내므로 [bracket]에 바로 담는다.
 class ColumnCell {
@@ -96,6 +97,16 @@ class MixedColumn {
       row = next;
     }
     return row.last >= math.max(2, body.length * .6);
+  }
+
+  /// 음이 많이 틀리게 읽힌 줄도, 놓인 모양이 음을 단 줄과 같고 한글이 대부분이면
+  /// 본문이 아니다. 한글을 섞어 쓴 본문과 숫자·괄호가 있는 줄은 제외한다.
+  static bool mostlyHangul(String small, String body) {
+    final letters = _hangul.allMatches(small).length;
+    final others = _hanja.allMatches(small).length;
+    return letters > 0 && letters >= others * 1.5 &&
+        !RegExp(r'[()0-9]').hasMatch(small) && !_hangul.hasMatch(body) &&
+        letters + others <= _hanja.allMatches(body).length + 2;
   }
 
   static Future<MixedColumn?> read(Uint8List column,
@@ -398,6 +409,22 @@ class MixedColumn {
       }
       return result;
     }
+    // 약자와 인쇄 자형은 같은 글자이므로 갈린 확률을 합쳐 인쇄 자형으로 본다.
+    (String, double) bestHanja(Iterable<GlyphCandidate> found) {
+      final top = best(found, _hanja);
+      final printed = printedHanjaForms[top.$1];
+      if (printed == null) {
+        var score = top.$2;
+        for (final entry in printedHanjaForms.entries) {
+          if (entry.value != top.$1) continue;
+          final other = best(found.where((candidate) => candidate.text == entry.key), _hanja);
+          if (other.$2 >= .03) score = math.min(1, score + other.$2);
+        }
+        return (top.$1, score);
+      }
+      final other = best(found.where((candidate) => candidate.text == printed), _hanja);
+      return other.$2 < .03 ? top : (printed, math.min(1, top.$2 + other.$2));
+    }
     (String, double) digits(Iterable<GlyphCandidate> found) {
       final read = found.where((candidate) =>
           candidate.first && _digit.hasMatch(candidate.text)).toList();
@@ -411,7 +438,7 @@ class MixedColumn {
               candidate.at >= span.$1 && candidate.at < span.$2;
           final first = hanja.where(inside), second = korean.where(inside);
           final number = digits(second);
-          return CellEvidence(hanja: best(first, _hanja),
+          return CellEvidence(hanja: bestHanja(first),
               hangul: best(second, _hangul),
               digits: number.$2 > 0 ? number : digits(first));
         }()

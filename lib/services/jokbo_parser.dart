@@ -298,31 +298,19 @@ class JokboParser {
         if (!RegExp(r'[가-힣]').hasMatch(hangul.substring(at))) return match[0]!;
         for (var index = 0; index < hanja.length; index++) {
           if (hangul[at + index] == '□') continue;
-          final written = _withoutInitialRule(hangul[at + index]);
+          final written = withoutInitialRule(hangul[at + index]);
           if (!HanjaDict.instance.readingsAll(hanja[index])
-              .any((reading) => _withoutInitialRule(reading) == written)) {
+              .any((reading) => withoutInitialRule(reading) == written)) {
             return match[0]!;
           }
         }
         return '${hangul.substring(0, at)}$hanja';
       });
 
-  /// 량·양, 로·노처럼 두음법칙으로 달라지는 음을 같은 글자로 맞춘다.
-  static String _withoutInitialRule(String syllable) {
-    if (syllable.length != 1) return syllable;
-    final code = syllable.codeUnitAt(0) - 0xAC00;
-    if (code < 0 || code >= 11172) return syllable;
-    var initial = code ~/ 588;
-    final vowel = code % 588 ~/ 28;
-    if (initial == 5) initial = 2; // ㄹ → ㄴ
-    if (initial == 2 && const {2, 6, 7, 12, 17, 20}.contains(vowel)) initial = 11;
-    return String.fromCharCode(0xAC00 + initial * 588 + code % 588);
-  }
-
   static final _ocrNoiseSymbols = RegExp(r'[_＿=＝~～『』「」]');
 
   static final _personBoundary = RegExp(
-      r'(?<!\S)(?=[子女男]\s*(?!坐|向|孫|女|男)[一-鿿□])|^(?=[系繼]\s*子\s*(?![生卒字配墓忌父祖])[一-鿿])');
+      r'(?<!\S)(?=[子女男]\s*(?!坐|向|孫|女|男)[一-鿿□])|^(?=[系繼]\s*子\s*(?![生卒字配墓忌父祖])[一-鿿])|^(?=[婿壻]\s*[一-鿿□]{2,4}(?:\s|$))');
 
   static List<String> _splitByPerson(String text) {
     // 子 가 干支(甲子·壬子 등)의 일부일 때는 분리하지 않는다(앞 글자가 天干이면 제외)
@@ -410,8 +398,11 @@ class JokboParser {
 
   static Person? _parsePersonBlock(String block,
       {String? sourceImagePath, String? sourceRawText, String? clanHanja, String? clanHangul}) {
-    final t = block.trim();
+    var t = block.trim();
     if (t.length < 2) return null;
+    // 女 대신 婿를 표제로 쓰는 족보도 뒤에 사위 이름을 적는다. 같은 뜻이므로 女와 같은
+    // 방법으로 읽고, 원문과 메모에는 婿 표기를 남긴다.
+    final inLawHeading = RegExp(r'^([婿壻])\s*(?=[一-鿿□]{2,4}(?:\s|$))').firstMatch(t);
 
     final dict = HanjaDict.instance;
     final person = Person(
@@ -419,6 +410,7 @@ class JokboParser {
       sourceImagePath: sourceImagePath,
       rawText: sourceRawText ?? t,
     );
+    if (inLawHeading != null) t = '女${t.substring(inLawHeading.end)}';
 
     // 메모(특이사항) 누적 헬퍼
     void addNote(String s) {
@@ -427,6 +419,8 @@ class JokboParser {
       person.note =
           (person.note == null || person.note!.isEmpty) ? v : '${person.note} / $v';
     }
+
+    if (inLawHeading != null) addNote('${inLawHeading.group(1)} 표제 — 사위 이름으로 적은 딸의 기록');
 
     // 女夫는 일부 옛 족보의 사위 표기다. 女 다음 이름으로 확정하지 않고
     // 원문을 미분류 구획에 남겨 대상 딸과의 관계를 검토한다.

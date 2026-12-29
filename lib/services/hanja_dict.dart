@@ -19,6 +19,18 @@ class HanjaInfo {
   String get glossLine => hun.isNotEmpty ? hun.first : (eum.isNotEmpty ? eum.first : '');
 }
 
+/// 량·양, 로·노처럼 두음법칙으로 달라지는 음을 같은 글자로 맞춘다.
+String withoutInitialRule(String syllable) {
+  if (syllable.length != 1) return syllable;
+  final code = syllable.codeUnitAt(0) - 0xAC00;
+  if (code < 0 || code >= 11172) return syllable;
+  var initial = code ~/ 588;
+  final vowel = code % 588 ~/ 28;
+  if (initial == 5) initial = 2; // ㄹ → ㄴ
+  if (initial == 2 && const {2, 6, 7, 12, 17, 20}.contains(vowel)) initial = 11;
+  return String.fromCharCode(0xAC00 + initial * 588 + code % 588);
+}
+
 class HanjaDict {
   HanjaDict._();
   static final HanjaDict instance = HanjaDict._();

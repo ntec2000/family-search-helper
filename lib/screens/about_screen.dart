@@ -627,6 +627,7 @@ class AboutScreen extends StatelessWidget {
               '• Unihan Database: © Unicode, Inc. (Unicode License)\n'
               '• Google ML Kit: Apache License 2.0\n'
               '• PaddleOCR PP-OCRv6·PP-OCRv5 Korean 모델: Apache License 2.0\n'
+              '• OpenCC 이체자 표: Apache License 2.0\n'
               '• ONNX Runtime: MIT License\n'
               '• Flutter / Dart: BSD 3-Clause\n'
               '• lunar (만세력): MIT\n'

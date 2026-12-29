@@ -36,7 +36,8 @@ void main() {
         characters);
     // 후보에 인쇄 자형 勳이 있으므로 약자 勲 대신 쓰고, 5번(띄어쓰기)은 버린다.
     expect(result.text, '子子勳');
-    expect(result.lowest, .6);
+    // 같은 글자의 두 자형에 갈린 확률 .6과 .3은 합쳐서 본다.
+    expect(result.glyphs.last.score, closeTo(.9, .001));
   });
 
   test('후보에 인쇄 자형이 없으면 읽은 글자를 바꾸지 않는다', () {

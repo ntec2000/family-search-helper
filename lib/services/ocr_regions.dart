@@ -6,42 +6,97 @@ import 'package:image/image.dart' as img;
 List<Uint8List> genealogyOcrRegions(Uint8List bytes) =>
     genealogyOcrRows(bytes).map((row) => row.body).toList();
 
+/// 누렇게 바랜 종이는 바탕까지 글자로 잡혀 구획선을 찾지 못한다. 가장 흔한 밝기를
+/// 종이로 보고, 어두운 종이일 때만 종이 색이 흰색이 되도록 밝기를 고르게 올린다.
+bool _whitenPaper(img.Image image) {
+  final counts = List<int>.filled(256, 0);
+  for (final pixel in image) {
+    counts[img.getLuminance(pixel).round().clamp(0, 255)]++;
+  }
+  var paper = 255;
+  for (var level = 120; level < 256; level++) {
+    if (counts[level] > counts[paper]) paper = level;
+  }
+  if (paper >= 228) return false;
+  var red = 0.0, green = 0.0, blue = 0.0;
+  var count = 0;
+  for (final pixel in image) {
+    if ((img.getLuminance(pixel) - paper).abs() > 6) continue;
+    red += pixel.r;
+    green += pixel.g;
+    blue += pixel.b;
+    count++;
+  }
+  if (count == 0 || red == 0 || green == 0 || blue == 0) return false;
+  num lift(num value, double sum) => (value * 250 * count / sum).clamp(0, 255);
+  for (final pixel in image) {
+    pixel.setRgb(lift(pixel.r, red), lift(pixel.g, green), lift(pixel.b, blue));
+  }
+  return true;
+}
+
 typedef GenealogyOcrRow = ({Uint8List body, Uint8List? generationMargin});
 
 List<GenealogyOcrRow> genealogyOcrRows(Uint8List bytes) {
   final decoded = img.decodeImage(bytes);
   if (decoded == null) throw const FormatException('이미지를 해독할 수 없습니다.');
   final image = img.bakeOrientation(decoded);
-  final left = (image.width * .08).round();
+  final yellowed = _whitenPaper(image);
+  var left = (image.width * .08).round();
   final right = (image.width * .94).round();
-  final tolerance = (image.height * .005).round().clamp(2, 20);
-  final rows = <int>[];
-  int? ruleStart;
-  var ruleEnd = 0;
-  for (var y = (image.height * .03).round(); y < image.height * .98; y++) {
-    var dark = 0;
-    var samples = 0;
-    for (var x = left; x < right; x += 3) {
-      for (var dy = (y - tolerance).clamp(0, image.height - 1);
-          dy <= (y + tolerance).clamp(0, image.height - 1); dy++) {
-        if (img.getLuminance(image.getPixel(x, dy)) < 205) {
-          dark++;
-          break;
+  // 한 쪽을 세로로 길게 잘라 낸 사진에서는 높이로만 정하면 글자 한 줄을 넘는다.
+  final page = image.height < image.width * 1.6 ? image.height : image.width * 1.6;
+  final tolerance = (page * .005).round().clamp(2, 20);
+  // [from]~[to] 사이에서 글자 줄이 아니라 끝까지 이어진 가로선의 가운데 높이.
+  List<int> rules(int from, int to) {
+    final found = <int>[];
+    int? ruleStart;
+    var ruleEnd = 0;
+    for (var y = from; y < to; y++) {
+      var dark = 0;
+      var samples = 0;
+      for (var x = left; x < right; x += 3) {
+        for (var dy = (y - tolerance).clamp(0, image.height - 1);
+            dy <= (y + tolerance).clamp(0, image.height - 1); dy++) {
+          if (img.getLuminance(image.getPixel(x, dy)) < 205) {
+            dark++;
+            break;
+          }
         }
+        samples++;
       }
-      samples++;
-    }
-    if (samples > 0 && dark / samples > .72) {
-      if (ruleStart != null && y - ruleEnd > tolerance * 2 + 2) {
-        rows.add((ruleStart + ruleEnd) ~/ 2);
-        ruleStart = null;
+      if (samples > 0 && dark / samples > .72) {
+        if (ruleStart != null && y - ruleEnd > tolerance * 2 + 2) {
+          found.add((ruleStart + ruleEnd) ~/ 2);
+          ruleStart = null;
+        }
+        ruleStart ??= y;
+        ruleEnd = y;
       }
-      ruleStart ??= y;
-      ruleEnd = y;
     }
+    if (ruleStart != null) found.add((ruleStart + ruleEnd) ~/ 2);
+    return found;
   }
-  if (ruleStart != null) rows.add((ruleStart + ruleEnd) ~/ 2);
+  final upper = (image.height * .03).round(), lower = (image.height * .98).ceil();
+  final rows = rules(upper, lower);
+  if (rows.length >= 2) {
+    // 여백 없이 자른 사진은 맨 위·아래 테두리가 사진 끝에 붙는다. 그 사이가 다른
+    // 세대 칸만큼 넓을 때만 첫 칸·끝 칸으로 본다.
+    final heights = [for (var i = 1; i < rows.length; i++) rows[i] - rows[i - 1]]..sort();
+    final usual = heights[heights.length ~/ 2];
+    bool fits(int height) => height >= usual * .6 && height <= usual * 1.7;
+    final above = rules(0, upper), below = rules(lower, image.height);
+    final cutAbove = above.isNotEmpty && fits(rows.first - above.last);
+    final cutBelow = below.isNotEmpty && fits(below.first - rows.last);
+    if (cutAbove) rows.insert(0, above.last);
+    if (cutBelow) rows.add(below.first);
+    // 위아래에 여백이 없으면 왼쪽도 글자까지 바짝 잘린 사진이다.
+    if (cutAbove && cutBelow) left = 0;
+  }
   if (rows.length < 3 || rows.length > 16) return [];
+  // 구획선은 원본에서 찾았다. 붉은 구획선을 쓰는 족보도 있기 때문이다.
+  // 바랜 종이는 얼룩에도 붉은 기가 있어 더 뚜렷한 색만 해설로 본다.
+  _eraseColouredNotes(image, yellowed ? 40 : 20);
   final regions = <GenealogyOcrRow>[];
   for (var i = 0; i < rows.length - 1; i++) {
     // 허용 폭의 아래 끝에서 자르면 선 바로 아래 子/女 표제가 잘린다.
@@ -61,6 +116,130 @@ List<GenealogyOcrRow> genealogyOcrRows(Uint8List bytes) {
     ));
   }
   return regions;
+}
+
+/// 해설을 붙인 족보 쪽에서 빨강·보라로 덧그린 테두리·화살표·설명 글을 지운다.
+///
+/// 색 글자만으로는 지우지 않는다. 검은 글자를 둘러싼 색 테두리가 둘 이상 있고 색
+/// 잉크가 검은 잉크보다 적을 때만 해설이 붙은 쪽으로 본다. 파란 글자로 이름을 찍은
+/// 족보가 있으므로 파랑은 건드리지 않는다. 인식용 사본만 바꾸고 원본은 그대로 둔다.
+void _eraseColouredNotes(img.Image image, int redness) {
+  final width = image.width, height = image.height;
+  final marked = Uint8List(width * height);
+  final dark = Uint8List(width * height);
+  var coloured = 0, black = 0;
+  for (final pixel in image) {
+    final at = pixel.y * width + pixel.x;
+    if (pixel.r - pixel.g > redness && pixel.r >= pixel.b - 40) {
+      marked[at] = 1;
+      coloured++;
+    } else if (img.getLuminance(pixel) < 130) {
+      dark[at] = 1;
+      black++;
+    }
+  }
+  if (coloured == 0 || coloured > black ||
+      !_hasColouredNotes(marked, dark, width, height)) {
+    return;
+  }
+  for (final pixel in image) {
+    final x = pixel.x, y = pixel.y;
+    // 번진 가장자리도 지우되 바로 옆의 검은 획은 남긴다.
+    if (marked[y * width + x] == 1 ||
+        pixel.r - pixel.g > redness * .4 && _near(marked, width, height, x, y)) {
+      pixel.setRgb(255, 255, 255);
+    }
+  }
+}
+
+bool _near(Uint8List marked, int width, int height, int x, int y) {
+  for (var ny = y - 1; ny <= y + 1; ny++) {
+    if (ny < 0 || ny >= height) continue;
+    for (var nx = x - 1; nx <= x + 1; nx++) {
+      if (nx >= 0 && nx < width && marked[ny * width + nx] == 1) return true;
+    }
+  }
+  return false;
+}
+
+/// 검은 글자를 에워싼 색 테두리가 둘 이상이거나, ①②처럼 크기가 비슷한 동그라미가
+/// 넷 이상이면 해설이다. 도장 하나나 색 글자는 어느 쪽에도 들지 않는다.
+bool _hasColouredNotes(Uint8List marked, Uint8List dark, int width, int height) {
+  // 옅은 사진에서는 가는 선이 한두 점씩 끊긴다.
+  final joined = Uint8List(marked.length);
+  for (var at = 0; at < marked.length; at++) {
+    if (_near(marked, width, height, at % width, at ~/ width)) joined[at] = 1;
+  }
+  final seen = Uint8List(marked.length);
+  final queue = <int>[];
+  final smallest = width * .03;
+  var frames = 0;
+  final circles = <int>[];
+  for (var from = 0; from < joined.length; from++) {
+    if (joined[from] == 0 || seen[from] == 1) continue;
+    queue
+      ..clear()
+      ..add(from);
+    seen[from] = 1;
+    var left = width, right = 0, top = height, bottom = 0;
+    for (var at = 0; at < queue.length; at++) {
+      final x = queue[at] % width, y = queue[at] ~/ width;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+      for (final (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]) {
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        final next = ny * width + nx;
+        if (joined[next] == 1 && seen[next] == 0) {
+          seen[next] = 1;
+          queue.add(next);
+        }
+      }
+    }
+    final boxWidth = right - left + 1, boxHeight = bottom - top + 1;
+    if (boxWidth < smallest || boxHeight < smallest) continue;
+    var inside = 0, letters = 0;
+    final marginX = boxWidth ~/ 5, marginY = boxHeight ~/ 5;
+    for (var y = top + marginY; y <= bottom - marginY; y++) {
+      for (var x = left + marginX; x <= right - marginX; x++) {
+        inside += marked[y * width + x];
+        letters += dark[y * width + x];
+      }
+    }
+    final area = (boxWidth - marginX * 2) * (boxHeight - marginY * 2);
+    final band = (boxWidth < boxHeight ? boxWidth : boxHeight) * .12;
+    double side(int length, int Function(int along, int depth) point) {
+      var covered = 0;
+      for (var along = 0; along < length; along++) {
+        for (var depth = 0; depth <= band; depth++) {
+          if (joined[point(along, depth)] == 1) {
+            covered++;
+            break;
+          }
+        }
+      }
+      return covered / length;
+    }
+    if (side(boxWidth, (x, d) => (top + d) * width + left + x) > .6 &&
+        side(boxWidth, (x, d) => (bottom - d) * width + left + x) > .6 &&
+        side(boxHeight, (y, d) => (top + y) * width + left + d) > .6 &&
+        side(boxHeight, (y, d) => (top + y) * width + right - d) > .6) {
+      if (inside <= area * .05 && letters >= area * .04) {
+        frames++;
+      } else if (boxWidth < width * .2 && boxHeight >= boxWidth * .8 &&
+          boxHeight <= boxWidth * 1.25 &&
+          // 동그라미는 네 귀퉁이가 비어 있다. 國·四 같은 색 글자는 차 있다.
+          [top * width + left, top * width + right,
+            bottom * width + left, bottom * width + right]
+              .every((corner) => joined[corner] == 0)) {
+        circles.add(boxWidth);
+      }
+    }
+  }
+  circles.sort();
+  return frames >= 2 || circles.length >= 4 &&
+      circles[circles.length - 1 - circles.length ~/ 4] <= circles[circles.length ~/ 4] * 1.3;
 }
 
 /// A ruled frame separates the 世 label from the person columns.
@@ -124,6 +303,7 @@ List<Uint8List> genealogyOcrColumns(Uint8List bytes) {
   }
   _joinHeadingFragments(image, spans);
   _joinSplitGlyphColumns(image, spans);
+  _splitSmallReadings(image, spans);
   if (spans.length < 2 || spans.length > 80) return [];
   final columns = <Uint8List>[];
   for (var i = spans.length - 1; i >= 0; i--) {
@@ -296,6 +476,127 @@ void _joinHeadingFragments(img.Image image, List<(int, int)> spans) {
   }
 }
 
+typedef _Band = ({int top, int bottom, int left, int right});
+
+/// [from]~[to] 사이의 잉크가 이어진 가로 띠. 글자 하나이거나 그 조각이다.
+List<_Band> _bands(img.Image image, int from, int to, {int margin = 0}) {
+  final output = <_Band>[];
+  int? top;
+  var last = 0, left = to, right = from;
+  void finish() {
+    if (top != null) {
+      output.add((top: top!, bottom: last, left: left, right: right));
+    }
+    top = null;
+    left = to;
+    right = from;
+  }
+  for (var y = margin; y < image.height - margin; y++) {
+    var found = false;
+    for (var x = from; x <= to; x++) {
+      if (img.getLuminance(image.getPixel(x, y)) >= 180) continue;
+      found = true;
+      if (x < left) left = x;
+      if (x > right) right = x;
+    }
+    if (!found) {
+      finish();
+      continue;
+    }
+    top ??= y;
+    last = y;
+  }
+  finish();
+  // 한두 점짜리 얼룩은 글자가 아니다.
+  return output.where((band) => band.bottom - band.top >= 2 ||
+      band.right - band.left >= 6).toList();
+}
+
+/// 한자마다 오른쪽에 작은 한글 음을 단 족보에서는 음이 한자에 붙어 한 열로 묶인다.
+/// 왼쪽은 온전한 한자 폭이고 오른쪽은 더 작으며, 그 사이의 틈이 열 전체에 걸쳐
+/// 이어질 때만 둘로 나눈다. 明·洲처럼 좌우로 나뉜 글자는 왼쪽이 글자 높이보다 훨씬
+/// 좁으므로 나누지 않는다.
+void _splitSmallReadings(img.Image image, List<(int, int)> spans) {
+  final top = (image.height * .03).ceil();
+  final bottom = (image.height * .97).floor();
+  for (var i = spans.length - 1; i >= 0; i--) {
+    final (start, end) = spans[i];
+    final width = end - start + 1;
+    if (width < 24) continue;
+    final ink = List<int>.filled(width, 0);
+    var rows = 0;
+    for (var y = top; y < bottom; y++) {
+      var found = false;
+      for (var x = 0; x < width; x++) {
+        if (img.getLuminance(image.getPixel(start + x, y)) < 180) {
+          ink[x]++;
+          found = true;
+        }
+      }
+      if (found) rows++;
+    }
+    // 가장 넓게 비어 있는 틈의 한가운데에서 자른다.
+    int? cut;
+    var clearest = double.infinity;
+    for (var x = (width * .5).ceil(); x < width * .78; x++) {
+      final cost = ink[x - 1] * .5 + ink[x] + (x + 1 < width ? ink[x + 1] * .5 : 0);
+      if (cost < clearest) {
+        clearest = cost;
+        cut = x;
+      }
+    }
+    if (cut == null || ink[cut] > rows * .14) continue;
+    final split = start + cut;
+    final body = _bands(image, start, split - 1);
+    final small = _bands(image, split + 1, end);
+    if (body.length < 2 || small.length < 2 || !_besideGlyphs(body, small)) continue;
+    spans[i] = (start, split - 1);
+    spans.insert(i + 1, (split + 1, end));
+  }
+}
+
+/// [small]이 [body]의 글자마다 옆에 작게 단 줄의 모양인가.
+bool _besideGlyphs(List<_Band> body, List<_Band> small) {
+  int span(List<_Band> bands) {
+    var left = bands.first.left, right = bands.first.right;
+    for (final band in bands) {
+      if (band.left < left) left = band.left;
+      if (band.right > right) right = band.right;
+    }
+    return right - left + 1;
+  }
+  int rows(List<_Band> bands) => bands.fold(0, (sum, band) =>
+      sum + band.bottom - band.top + 1);
+  final wide = span(body), narrow = span(small);
+  if (narrow < wide * .25 || narrow > wide * .85) return false;
+  final heights = [for (final band in body)
+    if (band.bottom - band.top + 1 > wide * .5) band.bottom - band.top + 1]..sort();
+  if (heights.isEmpty || heights[heights.length * 2 ~/ 5] > wide * 1.35) return false;
+  if (rows(small) > rows(body) * .95) return false;
+  final slack = wide * .15;
+  final beside = small.where((band) {
+    final middle = (band.top + band.bottom) / 2;
+    return body.any((glyph) =>
+        middle >= glyph.top - slack && middle <= glyph.bottom + slack);
+  }).length;
+  return beside >= small.length * .8;
+}
+
+/// 같은 구획에서 자른 두 열 가운데 [small]이 바로 왼쪽 [body]의 음을 작게 단 줄처럼
+/// 놓였는가. 모양만 보므로 본문에서 빼려면 읽은 글자도 한글인지 함께 확인해야 한다.
+bool genealogyOcrIsBeside(({Uint8List small, Uint8List body}) columns) {
+  final small = img.decodeImage(columns.small);
+  final body = img.decodeImage(columns.body);
+  if (small == null || body == null || small.width <= 26 || body.width <= 26 ||
+      small.height != body.height) {
+    return false;
+  }
+  List<_Band> bands(img.Image image) =>
+      _bands(image, 12, image.width - 13, margin: 20);
+  final first = bands(small), second = bands(body);
+  return first.isNotEmpty && second.isNotEmpty && _besideGlyphs(second, first);
+}
+
 typedef GenealogyColumnLayout = ({bool heading, bool startsLow});
 
 /// 빈 윗부분이 충분히 큰 열은 독립 표제보다 이어지는 기록일 가능성이 높다.
@@ -344,7 +645,10 @@ typedef _Glyph = ({int top, int bottom, int left, int right});
 
 /// Large heading glyphs at the top of a column (marker plus name).
 /// Smaller printed Korean readings are excluded by relative glyph height.
-List<img.Image>? _headingGlyphs(Uint8List bytes) {
+///
+/// [fromTop]이면 맨 위에서 건너뛴 작은 글자가 있을 때 null이다. 그때는 표시(女 등)가
+/// 이름보다 작게 찍혀 글자 수에 들지 않는다.
+List<img.Image>? _headingGlyphs(Uint8List bytes, {bool fromTop = false}) {
   final image = img.decodeImage(bytes);
   if (image == null) throw const FormatException('열 이미지를 해독할 수 없습니다.');
   if (image.width <= 24 || image.height <= 24) return null;
@@ -392,9 +696,23 @@ List<img.Image>? _headingGlyphs(Uint8List bytes) {
     final height = run.bottom - run.top + 1;
     if (height < largest * .65) {
       if (selected.isNotEmpty) break;
+      if (fromTop) return null;
       continue;
     }
     final width = run.right - run.left + 1;
+    // 이름 글자끼리보다 훨씬 멀리 떨어진 글자는 쪽 표시(見下 六三七) 같은 딴 줄이다.
+    if (selected.length >= 2) {
+      final gapBelow = run.top - selected.last.bottom;
+      final gapWithin = selected.last.top - selected[selected.length - 2].bottom;
+      if (gapBelow > largest * .6 && gapBelow > gapWithin * 1.5) break;
+    }
+    // 위아래로 붙은 작은 한글 음은 이름 글자만큼 높아도 폭이 훨씬 좁다.
+    if (selected.length >= 2 && width < height * .6 &&
+        width < selected.fold<int>(0, (widest, glyph) =>
+            glyph.right - glyph.left + 1 > widest
+                ? glyph.right - glyph.left + 1 : widest) * .55) {
+      break;
+    }
     if (width < height * .3 || width > height * 1.7) return null;
     selected.add(run);
     // Marker plus up to four name glyphs; never silently truncate more.
@@ -412,6 +730,7 @@ List<img.Image>? _headingGlyphs(Uint8List bytes) {
 /// one ordinary glyph. A stacked pair of small printed readings is much
 /// narrower and stays apart.
 void _joinStackedParts(List<_Glyph> runs) {
+  _joinStrokes(runs);
   if (runs.length < 3) return;
   var tallest = runs.first;
   for (final run in runs) {
@@ -435,6 +754,44 @@ void _joinStackedParts(List<_Glyph> runs) {
     }
     runs[i] = (top: a.top, bottom: b.bottom, left: left, right: right);
     runs.removeAt(i + 1);
+  }
+}
+
+/// 이름에 든 二·三은 떨어진 가로획이다. 납작하고 넓은 획이 고르게 이어질 때만 묶고,
+/// 큰 글자와 같은 크기로 다루도록 위아래로 여백을 준다.
+void _joinStrokes(List<_Glyph> runs) {
+  if (runs.length < 2) return;
+  var largest = 0, widest = 0;
+  for (final run in runs) {
+    final height = run.bottom - run.top + 1, width = run.right - run.left + 1;
+    if (height > largest) largest = height;
+    if (width > widest) widest = width;
+  }
+  bool stroke(_Glyph run) {
+    final height = run.bottom - run.top + 1, width = run.right - run.left + 1;
+    return height <= largest * .3 && width >= widest * .4 && width >= height * 1.8;
+  }
+  for (var i = 0; i < runs.length; i++) {
+    var end = i;
+    while (end < runs.length && end - i < 3 && stroke(runs[end]) &&
+        (end == i || runs[end].top - runs[end - 1].bottom <= largest * .4)) {
+      end++;
+    }
+    if (end - i < 2) continue;
+    var joined = runs[i];
+    for (final run in runs.sublist(i, end)) {
+      joined = (top: joined.top, bottom: run.bottom,
+          left: run.left < joined.left ? run.left : joined.left,
+          right: run.right > joined.right ? run.right : joined.right);
+    }
+    final height = joined.bottom - joined.top + 1;
+    if (height > largest * 1.1 || joined.right - joined.left + 1 < widest * .6) continue;
+    final spare = ((largest * .75).ceil() - height).clamp(0, largest);
+    final above = i == 0 ? 0 : runs[i - 1].bottom + 1;
+    runs[i] = (top: (joined.top - spare ~/ 2).clamp(above, joined.top),
+        bottom: joined.bottom + spare - spare ~/ 2,
+        left: joined.left, right: joined.right);
+    runs.removeRange(i + 1, end);
   }
 }
 
@@ -493,6 +850,79 @@ Uint8List _stackStrip(List<img.Image> glyphs) {
         dstY: 12 + (64 - resized.height) ~/ 2);
   }
   return Uint8List.fromList(img.encodePng(strip));
+}
+
+/// 이름 아래에 두 줄로 나란히 적은 작은 글(자·호, 見三之十三)이 있으면 그 앞의 표시와
+/// 이름이 차지하는 글자 수. 그런 글이 없으면 null이다.
+int? genealogyOcrNoteStart(Uint8List bytes) {
+  final image = img.decodeImage(bytes);
+  if (image == null || image.width <= 48 || image.height <= 48) return null;
+  final width = image.width - 24;
+  bool dark(int x, int y) => img.getLuminance(image.getPixel(x, y)) < 180;
+  // 위아래로 이어진 먹 덩어리.
+  final runs = <({int top, int bottom})>[];
+  int? top;
+  var last = 0;
+  for (var y = 14; y < image.height - 14; y++) {
+    var ink = 0;
+    for (var x = 14; x < image.width - 14; x++) {
+      if (dark(x, y)) ink++;
+    }
+    if (ink < 2) continue;
+    if (top != null && y - last > 4) {
+      if (last - top >= 5) runs.add((top: top, bottom: last));
+      top = null;
+    }
+    top ??= y;
+    last = y;
+  }
+  if (top != null && last - top >= 5) runs.add((top: top, bottom: last));
+  if (runs.length < 3) return null;
+  int height(({int top, int bottom}) run) => run.bottom - run.top + 1;
+  final largest = runs.map(height).reduce((a, b) => a > b ? a : b);
+  // 한가운데가 세로로 비어 있고 양쪽에 모두 글자가 있는지 본다.
+  bool twoAcross(int from, int to) {
+    final columns = List<int>.filled(image.width, 0);
+    for (var x = 14; x < image.width - 14; x++) {
+      for (var y = from; y <= to; y++) {
+        if (dark(x, y)) columns[x]++;
+      }
+    }
+    final most = (to - from + 1) * .02;
+    for (var x = 12 + (width * .35).round(); x < 12 + width * .65; x++) {
+      if (columns[x] > most || columns[x + 1] > most) continue;
+      int inked(int a, int b) =>
+          columns.sublist(a, b).where((count) => count > most).length;
+      if (inked(14, x) >= width * .22 &&
+          inked(x + 2, image.width - 14) >= width * .22) {
+        return true;
+      }
+    }
+    return false;
+  }
+  var at = runs.length;
+  while (at > 0 && height(runs[at - 1]) < largest * .65) {
+    at--;
+  }
+  // 표시와 이름이 앞에 있고, 뒤의 작은 글이 두 글자 높이는 되어야 한다.
+  if (at < 2 || at > 5 || at == runs.length ||
+      runs.last.bottom - runs[at].top < largest * .8 ||
+      !twoAcross(runs[at].top, runs.last.bottom)) {
+    return null;
+  }
+  for (final run in runs.sublist(1, at)) {
+    if (height(run) < largest * .65) return null;
+  }
+  // 系子는 두 글자를 나란히 적는다.
+  return at + (height(runs.first) < largest * .65 &&
+      twoAcross(runs.first.top, runs.first.bottom) ? 1 : 0);
+}
+
+/// 표제 열 맨 위의 표시와 이름이 차지하는 글자 수. 알 수 없으면 null이다.
+int? genealogyOcrHeadingLength(Uint8List bytes) {
+  final marked = _markedHeadingGlyphs(bytes);
+  if (marked != null) return marked.markers.length + marked.names.length;
+  return _headingGlyphs(bytes, fromTop: true)?.length;
 }
 
 /// The same large heading glyphs restacked as one clean vertical column, for

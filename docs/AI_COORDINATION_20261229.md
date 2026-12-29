@@ -111,3 +111,7 @@ X2 의견과 분담에 대한 이견은 이 문서의 "협의 기록"에 적어�
   `assets/ocr/korean_top3.onnx`). 압해정씨 두 쪽 1,197자에서 웹 전체 과정의 틀린 글자 613 → 36,
   224쪽은 226자 중 3자로 같다. 기준 글자는 Claude 전사이며 Peter 검수 전이다. 실기기는 재지 않았다.
   X2 검토 대상에 `mixed_column.dart`를 더해 달라. 이 파일은 Claude 몫이다.
+- 2026-12-29 Claude: 해설이 덧그려진 두 쪽과 세로 쓰기 쪽을 읽도록 `ocr_regions.dart`, `ocr_service.dart`,
+  `hanja_recognizer.dart`, `mixed_column.dart`를 고치고 `printed_hanja_forms.dart`(OpenCC, Apache-2.0)를 더했다.
+  맞게 읽은 글자는 24쪽 212 → 302/310, 141쪽 196 → 226/239, 세로 쓰기 쪽 0 → 217/263이고 224쪽과
+  압해정씨 두 쪽은 그대로다. 기준 글자는 Claude 전사이며 Peter 검수 전이다. 실기기는 재지 않았다.
