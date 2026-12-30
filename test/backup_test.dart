@@ -151,8 +151,17 @@ void main() {
 
   testWidgets('홈에서 지운 기록을 되돌리고 백업 화면에서 완전히 지운다', (tester) async {
     Future<void> settle() async {
-      await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 150)));
+      // 실제 파일 작업이 끝나 진행 표시가 사라질 때까지 기다린다. 정해진 시간만
+      // 기다리면 느린 컴퓨터에서 진행 표시가 남아 pumpAndSettle이 끝나지 않는다.
+      for (var i = 0; i < 100; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+        if (i > 0 && find.byWidgetPredicate((widget) => widget is ProgressIndicator)
+            .evaluate().isEmpty) {
+          break;
+        }
+      }
       await tester.pumpAndSettle();
     }
 
