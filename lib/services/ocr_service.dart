@@ -94,6 +94,7 @@ class OcrService {
       return useSegmentedOrWhole(wholePage, [], []);
     }
     if (regions.length < 2) return useSegmentedOrWhole(wholePage, [], []);
+    HanjaRecognizer.startPage();
     final recognizer = await HanjaRecognizer.load();
     final korean = recognizer == null ? null : await HanjaRecognizer.loadKorean();
     final texts = <String>[];

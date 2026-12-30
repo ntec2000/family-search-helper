@@ -29,6 +29,9 @@ class ResultScreen extends StatefulWidget {
   final List<Person> comparisonNames;
   final String? sourceDocumentPath;
   final int? sourcePageNumber;
+
+  /// 새 한자 엔진을 쓰지 못한 까닭. 있으면 맨 위에 알린다.
+  final String? engineProblem;
   const ResultScreen(
       {super.key,
       required this.rawText,
@@ -37,6 +40,7 @@ class ResultScreen extends StatefulWidget {
       this.comparisonNames = const [],
       this.sourceDocumentPath,
       this.sourcePageNumber,
+      this.engineProblem,
       required this.imagePath});
 
   @override
@@ -935,6 +939,15 @@ class _ResultScreenState extends State<ResultScreen> {
                     const Text('1단계 · 인물 정보 수정 → 2단계 · 가족관계 검토 → 3단계 · 저장',
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
                             color: HanjiColors.muk)),
+                    if (widget.engineProblem != null) ...[
+                      const SizedBox(height: 8),
+                      const Text('이 기기에서 새 한자 엔진을 쓰지 못해 기본 엔진으로 읽었습니다. '
+                          '틀린 글자가 많을 수 있으니 원문과 꼭 대조하세요.',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                              color: HanjiColors.ju)),
+                      SelectableText('원인: ${widget.engineProblem}', maxLines: 2,
+                          style: const TextStyle(fontSize: 12, color: HanjiColors.muk)),
+                    ],
                     if (_reviewRegionCount > 0)
                       TextButton.icon(
                         onPressed: _showUnparsedRegions,

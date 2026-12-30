@@ -1,7 +1,6 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute, kIsWeb;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:image/image.dart' as img;
@@ -80,16 +79,25 @@ class HanjaRecognizer {
   static Future<HanjaRecognizer?>? _shared;
   static Future<HanjaRecognizer?>? _korean;
 
+  /// 이 기기에서 새 엔진을 쓰지 못한 까닭. 문제가 없으면 null이다. 옛 엔진으로만
+  /// 읽으면 훨씬 많이 틀리므로 조용히 넘기지 않고 결과 화면에 알린다.
+  static String? get problem => _loadProblem ?? _runProblem;
+  static String? _loadProblem;
+  static String? _runProblem;
+
+  /// 앞서 읽은 쪽의 계산 실패를 새 쪽의 문제로 알리지 않는다.
+  static void startPage() => _runProblem = null;
+
   final OrtSession _session;
   final List<String> _characters;
 
   /// 모델을 쓸 수 없는 기기·브라우저에서는 null이며 기존 엔진만 쓴다.
   static Future<HanjaRecognizer?> load() => _shared ??=
-      _load('assets/ocr/ppocrv6_small_top3.onnx', 'assets/ocr/ppocrv6_characters.txt');
+      _load('assets/ocr/ppocrv6_small_top3_f32.onnx', 'assets/ocr/ppocrv6_characters.txt');
 
   /// 한글·숫자를 읽는 모델. 글자표에 한자가 없어 [MixedColumn]에서 함께 쓴다.
   static Future<HanjaRecognizer?> loadKorean() => _korean ??=
-      _load('assets/ocr/korean_top3.onnx', 'assets/ocr/korean_characters.txt');
+      _load('assets/ocr/korean_top3_f32.onnx', 'assets/ocr/korean_characters.txt');
 
   static Future<HanjaRecognizer?> _load(String model, String characterList) async {
     try {
@@ -98,7 +106,9 @@ class HanjaRecognizer {
           // 웹 플러그인은 이 값을 주소로 쓰므로 빌드 결과의 실제 경로를 넘긴다.
           await OnnxRuntime().createSessionFromAsset(kIsWeb ? 'assets/$model' : model),
           characters);
-    } catch (_) {
+    } catch (error) {
+      _loadProblem = '$model: $error';
+      debugPrint('한자 인식 모델을 열지 못함 · $problem');
       return null;
     }
   }
@@ -127,7 +137,9 @@ class HanjaRecognizer {
         indices: _numbers(await outputs['indices']!.asFlattenedList()),
         used: prepared.used,
       ));
-    } catch (_) {
+    } catch (error) {
+      _runProblem = '$error';
+      debugPrint('한자 인식 모델 계산 실패 · $problem');
       return null;
     } finally {
       await input?.dispose();

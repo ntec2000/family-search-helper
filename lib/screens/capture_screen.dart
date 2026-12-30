@@ -13,6 +13,7 @@ import '../services/ocr_service.dart';
 import '../services/image_store.dart';
 import '../services/pdf_import.dart';
 import '../widgets/source_image.dart';
+import '../services/hanja_recognizer.dart';
 import '../services/jokbo_parser.dart';
 import '../services/genealogy.dart';
 import '../services/surname_review.dart';
@@ -459,6 +460,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
               persons: persons, unparsedRegions: unparsedRegions,
               comparisonNames: comparisonNames,
               imagePath: _sourcePath ?? path,
+              engineProblem: HanjaRecognizer.problem,
               sourceDocumentPath: _sourceDocumentPath,
               sourcePageNumber: _sourcePageNumber),
         ),

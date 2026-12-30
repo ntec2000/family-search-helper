@@ -42,6 +42,24 @@ jobs:
       - name: Test browser OCR worker fallback
         run: node --test tools/test_ocr_worker.cjs
 
+  # 휴대폰과 같은 ARM64 프로세서. PC에서는 열리고 휴대폰에서만 실패한 일이 있었다.
+  ocr-model-on-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the engine version used by the Android app
+        run: python -m pip install onnxruntime==1.28.0 numpy
+      - name: Open and run the bundled OCR models
+        run: |
+          grep -m1 -o 'asimdhp' /proc/cpuinfo
+          python tools/check_ocr_models.py
+
   analyze-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 25

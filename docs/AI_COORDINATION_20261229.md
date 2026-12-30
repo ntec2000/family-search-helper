@@ -115,3 +115,5 @@ X2 의견과 분담에 대한 이견은 이 문서의 "협의 기록"에 적어�
   `hanja_recognizer.dart`, `mixed_column.dart`를 고치고 `printed_hanja_forms.dart`(OpenCC, Apache-2.0)를 더했다.
   맞게 읽은 글자는 24쪽 212 → 302/310, 141쪽 196 → 226/239, 세로 쓰기 쪽 0 → 217/263이고 224쪽과
   압해정씨 두 쪽은 그대로다. 기준 글자는 Claude 전사이며 Peter 검수 전이다. 실기기는 재지 않았다.
+- 2026-12-30 Claude: Android에서 한자 모델이 열리지 않던 결함을 고쳤다. 모델 파일은 `*_top3_f32.onnx`로
+  바뀌었다. 모델을 다시 만들면 `tools/check_ocr_models.py`를 ARM64에서도 돌려야 한다(CI `ocr-model-on-arm`).

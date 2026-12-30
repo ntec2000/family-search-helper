@@ -23,6 +23,20 @@ void main() {
     expect(find.text('순서 미상딸 (이름: 이씨 (개인 이름 미상))'), findsOneWidget);
   });
 
+  testWidgets('새 한자 엔진을 쓰지 못했으면 결과 위에 알린다', (tester) async {
+    Widget screen(String? problem) => MaterialApp(home: ResultScreen(
+        key: ValueKey(problem), rawText: '子甲順', engineProblem: problem,
+        persons: [Person(id: 'a', nameHanja: '甲順', gender: 'M')],
+        imagePath: 'missing-test-image'));
+    await tester.pumpWidget(screen('model: NOT_IMPLEMENTED'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('새 한자 엔진을 쓰지 못해'), findsOneWidget);
+    expect(find.textContaining('NOT_IMPLEMENTED'), findsOneWidget);
+    await tester.pumpWidget(screen(null));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('새 한자 엔진을 쓰지 못해'), findsNothing);
+  });
+
   for (final size in [const Size(360, 740), const Size(740, 360)]) {
   testWidgets('$size 확대 글씨에서도 안내와 인물 목록을 스크롤한다', (tester) async {
     tester.view.physicalSize = size;
