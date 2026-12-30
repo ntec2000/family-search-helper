@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
+import 'page_flatten.dart';
+
 /// 가로 구획선으로 나누어 다른 세대의 열이 서로 섞이지 않게 한다.
 /// shortcut: 직선 구획이 없는 문서는 전체 이미지 OCR과 수동 영역 선택을 사용한다.
 List<Uint8List> genealogyOcrRegions(Uint8List bytes) =>
@@ -40,7 +42,7 @@ typedef GenealogyOcrRow = ({Uint8List body, Uint8List? generationMargin});
 List<GenealogyOcrRow> genealogyOcrRows(Uint8List bytes) {
   final decoded = img.decodeImage(bytes);
   if (decoded == null) throw const FormatException('이미지를 해독할 수 없습니다.');
-  final image = img.bakeOrientation(decoded);
+  final image = flattenGenealogyPage(img.bakeOrientation(decoded));
   final yellowed = _whitenPaper(image);
   var left = (image.width * .08).round();
   final right = (image.width * .94).round();
@@ -395,7 +397,7 @@ void _joinSplitGlyphColumns(img.Image image, List<(int, int)> spans) {
             (ra.$1 > rb.$1 ? ra.$1 : rb.$1) + 1;
         if (overlap < small * .75) continue;
         aligned++;
-        if (small >= largest * .75) large = true;
+        if (small >= largest * .7) large = true;
       }
     }
     if (aligned >= 2 && large) {

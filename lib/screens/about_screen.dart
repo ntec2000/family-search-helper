@@ -44,7 +44,7 @@ class AboutScreen extends StatelessWidget {
                 Text('Family Search Helper',
                     style: TextStyle(fontSize: 12, color: HanjiColors.mukSoft, letterSpacing: 2)),
                 SizedBox(height: 16),
-                Text('v3.7.0',
+                Text('v3.7.1',
                     style: TextStyle(fontSize: 14, color: HanjiColors.ju, letterSpacing: 2)),
               ],
             ),
@@ -174,6 +174,14 @@ class AboutScreen extends StatelessWidget {
               padding: EdgeInsets.all(8),
               child: Column(
                 children: [
+                  _Hist(
+                    ver: 'v3.7.1',
+                    date: '2026-12-30 · 기울고 휜 사진 판독',
+                    items: [
+                      '기울거나 휘고 그늘진 책장 사진을 괘선을 따라 곧게 펴서 읽음. 원본 사진은 그대로 보존',
+                    ],
+                  ),
+                  Divider(),
                   _Hist(
                     ver: 'v3.7.0',
                     date: '2026-12-30 · 백업과 여러 세대 가계도',

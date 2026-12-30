@@ -19,7 +19,7 @@ void main() {
             child: const AboutScreen(),
           ),
         ));
-        expect(find.text('v3.7.0'), findsWidgets);
+        expect(find.text('v3.7.1'), findsWidgets);
         expect(tester.takeException(), isNull);
         final scrollable = tester.state<ScrollableState>(
             find.byType(Scrollable).first);
