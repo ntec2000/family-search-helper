@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/person.dart';
+import '../services/backup_db.dart';
 import '../services/db_service.dart';
 import '../services/person_tasks.dart';
 import '../theme/traditional_theme.dart';
+import 'backup_screen.dart';
 import 'capture_screen.dart';
 import 'person_card_screen.dart';
 import 'lunar_converter_screen.dart';
@@ -31,6 +33,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     'com.peterchoi.familysearchhelper/app',
   );
   List<Person> _persons = [];
+  UndoInfo? _undo;
   String _search = '';
   final _searchCtrl = TextEditingController();
 
@@ -48,7 +51,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Future<void> _reload() async {
     final list = await DbService.instance.listPersons(search: _search);
-    if (mounted) setState(() => _persons = list);
+    final undo = await DbService.instance.undoInfo();
+    if (mounted) {
+      setState(() {
+        _persons = list;
+        _undo = undo;
+      });
+    }
   }
 
   /// #11 — 검색 버튼/엔터로만 검색 실행
@@ -63,8 +72,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('초기 화면으로 새로고침'),
-        content: const Text('등록된 인물 정보를 모두 삭제하고 처음 상태로 되돌립니다.\n계속하시겠습니까?'),
+        title: const Text('모든 기록 삭제'),
+        content: const Text('등록된 인물 정보를 모두 삭제합니다.\n'
+            '실수로 지웠다면 되돌리기로 되살릴 수 있습니다. 기기에서 완전히 지우려면 '
+            '삭제한 뒤 백업·복원 화면에서 되돌리기 자료까지 지우세요.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -72,14 +83,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('모두 지우고 새로고침'),
+            child: const Text('모두 삭제'),
           ),
         ],
       ),
     );
     if (ok != true) return;
     // 등록된 인물 전부 클리어
-    await DbService.instance.clearAll();
+    await DbService.instance.clearAllWithUndo();
     if (!mounted) return;
     // 다른 화면이 스택에 쌓여 있으면 모두 제거하여 홈으로 되돌린다.
     Navigator.of(context).popUntil((r) => r.isFirst);
@@ -88,9 +99,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     await _reload();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('모든 데이터를 비우고 초기 화면으로 새로고침했습니다')),
+        const SnackBar(content: Text('모든 기록을 삭제했습니다. 이 화면에서 되돌릴 수 있습니다.')),
       );
     }
+  }
+
+  Future<void> _undoClear() async {
+    await DbService.instance.undoLast();
+    await _reload();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('지운 기록을 되살렸습니다.')),
+    );
   }
 
   /// v2.2 — 인물 직접 추가. 빈 인물을 만들고 인물카드(동일 입력항목)로 이동.
@@ -196,6 +216,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case 'familysearch':
         page = const FamilySearchLoginScreen();
         break;
+      case 'backup':
+        page = const BackupScreen();
+        break;
       case 'settings':
         page = const SettingsScreen();
         break;
@@ -283,6 +306,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
               PopupMenuItem(
+                value: 'backup',
+                child: Row(
+                  children: [
+                    Icon(Icons.save_alt, color: HanjiColors.muk),
+                    SizedBox(width: 12),
+                    Text('백업·복원'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
                 value: 'share',
                 child: Row(
                   children: [
@@ -334,6 +367,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
           children: [
             _WelcomePanel(onStart: _startCompose),
+            if (_undo?.kind == UndoInfo.clear) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _undoClear,
+                icon: const Icon(Icons.undo),
+                label: Text('지운 기록 ${_undo!.count}명 되돌리기'),
+              ),
+            ],
             const SizedBox(height: 24),
             Text(
               '자주 쓰는 도구',

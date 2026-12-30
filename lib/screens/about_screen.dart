@@ -44,7 +44,7 @@ class AboutScreen extends StatelessWidget {
                 Text('Family Search Helper',
                     style: TextStyle(fontSize: 12, color: HanjiColors.mukSoft, letterSpacing: 2)),
                 SizedBox(height: 16),
-                Text('v3.6.0',
+                Text('v3.7.0',
                     style: TextStyle(fontSize: 14, color: HanjiColors.ju, letterSpacing: 2)),
               ],
             ),
@@ -174,6 +174,16 @@ class AboutScreen extends StatelessWidget {
               padding: EdgeInsets.all(8),
               child: Column(
                 children: [
+                  _Hist(
+                    ver: 'v3.7.0',
+                    date: '2026-12-30 · 백업과 여러 세대 가계도',
+                    items: [
+                      '인물 기록과 원본 족보 사진·PDF를 파일 하나로 백업하고 복원',
+                      '모든 기록 삭제와 복원을 직전 상태로 되돌리기. 보관한 자료를 완전히 지우는 기능 포함',
+                      '검토 화면에서 연결한 부모·자녀 관계로 여러 세대 가계도를 그리고, 위아래 세대 수와 중심 인물 선택',
+                    ],
+                  ),
+                  Divider(),
                   _Hist(
                     ver: 'v3.6.0',
                     date: '2026-12-29 · 두 개발본 통합',

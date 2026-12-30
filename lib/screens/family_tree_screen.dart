@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import '../models/person.dart';
 import '../services/db_service.dart';
 import '../services/hanja_dict.dart';
+import '../services/family_tree_builder.dart';
 import '../services/genealogy.dart';
 import '../theme/traditional_theme.dart';
 import 'person_card_screen.dart';
 
-/// #17 / v2.2 가계도(Family Tree) — 아버지(중심)를 기준으로 자녀를 아래에 연결.
+/// #17 / v2.2 가계도(Family Tree) — 중심 인물의 윗대와 자손을 세대별로 연결.
+/// · v3.7: 검토 화면에서 연결한 관계로 여러 세대를 그린다. 자녀 메모에만 있는 이름은
+///   중심 인물 아래에 후보로 따로 보여 준다.
 /// · 아들: 성|이름 두 칸 + 로마자 두 칸
 /// · 딸(이름 없음): "○씨" 한 칸
 /// · 장인 옆에 장모, 자녀(딸) 아래 사위·사돈·사돈부인 연결
@@ -22,6 +25,9 @@ class _State extends State<FamilyTreeScreen> {
   List<Person> _persons = [];
   Person? _focus;
   bool _fit = true;
+  FamilyTreeBuilder _builder = FamilyTreeBuilder(const []);
+  int _up = 1;
+  int _down = 2;
 
   @override
   void initState() {
@@ -30,19 +36,19 @@ class _State extends State<FamilyTreeScreen> {
   }
 
   Future<void> _load() async {
-    final list = await DbService.instance.listPersons();
+    final list = await DbService.instance.listPersons(creationOrder: true);
+    if (!mounted) return;
+    final builder = FamilyTreeBuilder(list);
     setState(() {
       _persons = list;
-      // 중심 인물 = 자녀가 있는 아버지를 우선
-      _focus = list.firstWhere(
-        (p) => (p.childrenNote ?? '').isNotEmpty,
-        orElse: () => list.isNotEmpty ? list.first : _empty(),
-      );
-      if (list.isEmpty) _focus = null;
+      _builder = builder;
+      // 보던 인물을 유지하고, 처음에는 연결된 자손이 가장 많은 윗대 인물을 보여 준다.
+      _focus = _findById(_focus?.id) ??
+          builder.defaultFocus() ??
+          list.where((p) => (p.childrenNote ?? '').isNotEmpty).firstOrNull ??
+          list.firstOrNull;
     });
   }
-
-  Person _empty() => Person(id: '');
 
   Person? _findById(String? id) {
     if (id == null) return null;
@@ -145,6 +151,7 @@ class _State extends State<FamilyTreeScreen> {
             : Column(
                 children: [
                   _focusPicker(),
+                  _generationPicker(),
                   const Divider(height: 1),
                   Expanded(child: _buildTree()),
                 ],
@@ -158,7 +165,7 @@ class _State extends State<FamilyTreeScreen> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Row(
         children: [
-          const Text('중심(아버지) ',
+          const Text('중심 인물 ',
               style: TextStyle(
                   color: HanjiColors.ju, fontWeight: FontWeight.bold)),
           const SizedBox(width: 8),
@@ -182,34 +189,147 @@ class _State extends State<FamilyTreeScreen> {
     );
   }
 
+  Widget _generationPicker() {
+    Widget picker(String label, int value, int min, ValueChanged<int> onChanged) =>
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(label),
+          const SizedBox(width: 8),
+          DropdownButton<int>(
+            value: value,
+            items: [
+              for (var i = min; i <= 5; i++)
+                DropdownMenuItem(value: i, child: Text('$i대')),
+            ],
+            onChanged: (v) => setState(() => onChanged(v ?? value)),
+          ),
+        ]);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Wrap(spacing: 24, children: [
+        picker('윗대', _up, 0, (v) => _up = v),
+        picker('자손', _down, 1, (v) => _down = v),
+      ]),
+    );
+  }
+
+  void _focusOn(Person person) => setState(() => _focus = person);
+
+  NameParts _partsOf(Person p) => Genealogy.split(
+        hanja: p.nameHanja,
+        hangul: p.nameHangul.isNotEmpty
+            ? p.nameHangul
+            : HanjaDict.instance.toHangul(p.nameHanja),
+        surnameHanja: p.surnameHanja,
+        surnameHangul: p.surnameHangul,
+        inferSurnameFromName: false,
+      );
+
+  /// '全州李氏'·'박씨'처럼 성씨로만 적힌 기록은 성과 이름으로 나누지 않고 적힌 대로 보여 준다.
+  static String? _clanLabel(String hanja, String hangul) {
+    final h = hanja.trim(), k = hangul.trim();
+    if (!h.endsWith('氏') && !k.endsWith('씨')) return null;
+    return [h, k].where((s) => s.isNotEmpty).join('\n');
+  }
+
+  Widget _personBox(Person p, String relation, {bool focus = false}) {
+    final label = p.sega == null ? relation : '$relation · ${p.sega}세';
+    final female = p.gender == 'F';
+    void open() => _openPerson(p.id);
+    final unnamed = p.nameHanja.trim().isEmpty && p.nameHangul.trim().isEmpty;
+    final literal = unnamed
+        ? p.displayName
+        : _clanLabel(p.nameHanja, p.nameHangul.isNotEmpty
+            ? p.nameHangul : HanjaDict.instance.toHangul(p.nameHanja));
+    return _PersonBox(
+      relation: label,
+      parts: literal == null ? _partsOf(p) : null,
+      literalHangul: literal,
+      female: female,
+      highlight: focus,
+      onTap: open,
+      onCenter: focus ? null : () => _focusOn(p),
+    );
+  }
+
+  static String _childRole(Person p) => switch (p.gender) {
+        'M' => '아들',
+        'F' => '딸',
+        _ => '자녀',
+      };
+
+  static String _coParentRole(Person p) => switch (p.gender) {
+        'M' => '자녀의 아버지',
+        'F' => '자녀의 어머니',
+        _ => '자녀의 다른 부모',
+      };
+
+  /// 기록에 적힌 배우자. 자녀의 부모로 이미 그린 한 사람과 같으면 되풀이하지 않는다.
+  Widget? _spouseBox(Person p, List<Person> drawn) {
+    final hanja = (p.spouseHanja ?? '').trim();
+    final hangul = (p.spouseHangul ?? '').trim().isNotEmpty
+        ? p.spouseHangul!.trim()
+        : HanjaDict.instance.toHangul(hanja);
+    if (hanja.isEmpty && hangul.isEmpty) return null;
+    if (drawn.length == 1) {
+      final other = drawn.single;
+      final names = [
+        other.nameHanja, other.nameHangul, other.displayName,
+        '${other.surnameHanja ?? ''}${other.nameHanja}',
+      ].map((s) => s.trim()).where((s) => s.isNotEmpty);
+      if (names.contains(hanja) || names.contains(hangul)) return null;
+    }
+    final female = p.gender != 'F';
+    final literal = _clanLabel(hanja, hangul);
+    return _PersonBox(
+      relation: '배우자',
+      parts: literal == null
+          ? Genealogy.split(hanja: hanja, hangul: hangul, isFemale: female)
+          : null,
+      literalHangul: literal,
+      female: female,
+    );
+  }
+
+  /// 한 사람(과 배우자) 아래로 자녀를 이어 그린다.
+  Widget _descendant(TreeNode node) {
+    final spouse = _spouseBox(node.person, node.coParents);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          _personBox(node.person, _childRole(node.person)),
+          for (final other in node.coParents) ...[
+            const _HLine(),
+            _personBox(other, _coParentRole(other)),
+          ],
+          if (spouse != null) ...[const _HLine(), spouse],
+        ]),
+        ..._below(node, node.children.map(_descendant).toList()),
+      ],
+    );
+  }
+
+  List<Widget> _below(TreeNode node, List<Widget> branches) => [
+        if (branches.isNotEmpty) ...[
+          const _VLine(),
+          _DescendantsBus(boxes: branches),
+        ],
+        if (node.hiddenChildren > 0)
+          TextButton(
+            onPressed: () => _focusOn(node.person),
+            child: Text('자녀 ${node.hiddenChildren}명 더 보기'),
+          ),
+      ];
+
   Widget _buildTree() {
     final f = _focus;
     if (f == null) return const SizedBox.shrink();
 
-    final father = _findById(f.fatherId);
+    final data = _builder.build(f, up: _up, down: _down);
+    final linkedChildren = _builder.childrenOf(f.id);
     final (fbHanja, fbHangul) = _focusSurname(f);
 
-    // 본인(아버지)
-    final selfParts = Genealogy.split(
-      hanja: f.nameHanja,
-      hangul: f.nameHangul.isNotEmpty
-          ? f.nameHangul
-          : HanjaDict.instance.toHangul(f.nameHanja),
-      surnameHanja: f.surnameHanja,
-      surnameHangul: f.surnameHangul,
-      inferSurnameFromName: false,
-    );
-
-    // 배우자(부인)
-    Widget? spouseBox;
-    final spHanja = f.spouseHanja ?? '';
-    final spHangul = (f.spouseHangul != null && f.spouseHangul!.isNotEmpty)
-        ? f.spouseHangul!
-        : HanjaDict.instance.toHangul(spHanja);
-    if (spHanja.isNotEmpty || spHangul.isNotEmpty) {
-      final sp = Genealogy.split(hanja: spHanja, hangul: spHangul, isFemale: true);
-      spouseBox = _PersonBox(relation: '배우자', parts: sp, female: true);
-    }
+    final spouseBox = _spouseBox(f, data.root.coParents);
 
     // 장인 + 장모
     final inLawBoxes = <Widget>[];
@@ -243,6 +363,12 @@ class _State extends State<FamilyTreeScreen> {
     // 자녀 — 출생연도순 정렬 + 첫째/둘째 + 아들/딸
     final childSpecs = _splitNames(f.childrenNote)
         .map((t) => _buildChild(t, fbHanja, fbHangul))
+        // 이미 관계로 연결해 그린 자녀는 메모 후보로 되풀이하지 않는다.
+        .where((c) => !linkedChildren.any((p) => p.id == c.personId ||
+            (c.rawHanja.isNotEmpty
+                ? c.rawHanja == p.nameHanja ||
+                    c.rawHanja == '${p.surnameHanja ?? ''}${p.nameHanja}'
+                : c.rawHangul.isNotEmpty && c.rawHangul == p.nameHangul)))
         .toList();
     childSpecs.sort((a, b) {
       final ya = a.birthYear, yb = b.birthYear;
@@ -264,11 +390,10 @@ class _State extends State<FamilyTreeScreen> {
         .toList();
 
     // descendant 박스 묶음
-    final descendants = <Widget>[];
-    for (var i = 0; i < childSpecs.length; i++) {
-      final c = childSpecs[i];
+    final descendants = <Widget>[...data.root.children.map(_descendant)];
+    for (final c in childSpecs) {
       descendants.add(_PersonBox(
-        relation: c.personId == null ? '자녀 후보 · 확인 필요' : _childLabel(i, c.isFemale),
+        relation: c.personId == null ? '자녀 후보 · 확인 필요' : '자녀 메모 · 이름 일치',
         parts: c.parts,
         female: c.isFemale,
         onTap: c.personId != null ? () => _openPerson(c.personId!) : null,
@@ -293,13 +418,11 @@ class _State extends State<FamilyTreeScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        _PersonBox(
-          relation: '본인(父)',
-          parts: selfParts,
-          female: f.gender == 'F',
-          highlight: true,
-          onTap: () => _openPerson(f.id),
-        ),
+        _personBox(f, '중심', focus: true),
+        for (final other in data.root.coParents) ...[
+          const _HLine(),
+          _personBox(other, _coParentRole(other)),
+        ],
         if (spouseBox != null) ...[const _HLine(), spouseBox],
         for (final b in inLawBoxes) ...[const _HLine(), b],
       ],
@@ -311,28 +434,24 @@ class _State extends State<FamilyTreeScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (father != null) ...[
-            _PersonBox(
-              relation: '아버지',
-              parts: Genealogy.split(
-                hanja: father.nameHanja,
-                hangul: father.nameHangul.isNotEmpty
-                    ? father.nameHangul
-                    : HanjaDict.instance.toHangul(father.nameHanja),
-                surnameHanja: father.surnameHanja,
-                surnameHangul: father.surnameHangul,
-                inferSurnameFromName: false,
-              ),
-              female: false,
-              onTap: () => _openPerson(father.id),
+          if (data.hasMoreAncestors)
+            TextButton(
+              onPressed: () => _focusOn(
+                  data.ancestors.isEmpty ? f : data.ancestors.first.person),
+              child: const Text('윗대 더 보기'),
             ),
+          for (final a in data.ancestors) ...[
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              _personBox(a.person, a.label),
+              if (a.coParent != null) ...[
+                const _HLine(),
+                _personBox(a.coParent!, a.label == '아버지' ? '어머니' : '배우자(자녀의 어머니)'),
+              ],
+            ]),
             const _VLine(),
           ],
           coupleRow,
-          if (descendants.isNotEmpty) ...[
-            const _VLine(),
-            _DescendantsBus(boxes: descendants),
-          ],
+          ..._below(data.root, descendants),
         ],
       ),
     );
@@ -362,12 +481,6 @@ class _State extends State<FamilyTreeScreen> {
                 builder: (_) => PersonCardScreen(personId: id)))
         .then((_) => _load());
   }
-
-  String _childLabel(int i, bool female) {
-    const ord = ['첫째', '둘째', '셋째', '넷째', '다섯째', '여섯째', '일곱째', '여덟째', '아홉째', '열째'];
-    final o = i < ord.length ? ord[i] : '${i + 1}째';
-    return '$o ${female ? '딸' : '아들'}';
-  }
 }
 
 class _ChildSpec {
@@ -395,39 +508,54 @@ class _DescendantsBus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (boxes.length == 1) return boxes.first;
-    const cell = 184.0;
-    return Column(
+    return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          height: 2,
-          width: (boxes.length - 1) * cell + 2,
-          color: HanjiColors.muk,
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: boxes
-              .map((b) => SizedBox(
-                    width: cell,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [const _VLine(height: 18), b],
-                    ),
-                  ))
-              .toList(),
-        ),
+        for (var i = 0; i < boxes.length; i++)
+          CustomPaint(
+            painter: _BranchPainter(
+                first: i == 0, last: i == boxes.length - 1),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 20, 10, 0),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 164),
+                child: Center(widthFactor: 1, heightFactor: 1, child: boxes[i]),
+              ),
+            ),
+          ),
       ],
     );
   }
 }
 
+/// 가지마다 폭이 달라도 가로선이 첫 가지 중앙에서 마지막 가지 중앙까지 이어지게 한다.
+class _BranchPainter extends CustomPainter {
+  const _BranchPainter({required this.first, required this.last});
+  final bool first;
+  final bool last;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = HanjiColors.muk
+      ..strokeWidth = 2;
+    final center = size.width / 2;
+    canvas.drawLine(Offset(first ? center : 0, 1),
+        Offset(last ? center : size.width, 1), paint);
+    canvas.drawLine(Offset(center, 0), Offset(center, 20), paint);
+  }
+
+  @override
+  bool shouldRepaint(_BranchPainter old) =>
+      old.first != first || old.last != last;
+}
+
 class _VLine extends StatelessWidget {
-  final double height;
-  const _VLine({this.height = 24});
+  const _VLine();
   @override
   Widget build(BuildContext context) =>
-      Container(width: 2, height: height, color: HanjiColors.muk);
+      Container(width: 2, height: 24, color: HanjiColors.muk);
 }
 
 class _HLine extends StatelessWidget {
@@ -445,6 +573,7 @@ class _PersonBox extends StatelessWidget {
   final bool female;
   final bool highlight;
   final VoidCallback? onTap;
+  final VoidCallback? onCenter;
   // literal 모드 (장모 "○의 부인" 등)
   final String? literalHangul;
   final String? literalRoman;
@@ -455,8 +584,9 @@ class _PersonBox extends StatelessWidget {
     this.female = false,
     this.highlight = false,
     this.onTap,
-  })  : literalHangul = null,
-        literalRoman = null;
+    this.onCenter,
+    this.literalHangul,
+  }) : literalRoman = null;
 
   const _PersonBox.literal({
     required this.relation,
@@ -467,6 +597,7 @@ class _PersonBox extends StatelessWidget {
         literalHangul = hangul,
         literalRoman = roman,
         highlight = false,
+        onCenter = null,
         onTap = null;
 
   static const double _cellW = 84;
@@ -531,6 +662,11 @@ class _PersonBox extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             body,
+            if (onCenter != null)
+              TextButton(
+                onPressed: onCenter,
+                child: const Text('중심으로 보기'),
+              ),
           ],
         ),
       ),

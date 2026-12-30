@@ -376,6 +376,43 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('가계도는 연결한 관계로 여러 세대를 그리고 중심과 세대 수를 바꾼다', (tester) async {
+    tester.view.physicalSize = const Size(1600, 2400);
+    addTearDown(tester.view.reset);
+    final t = DateTime(2020);
+    await openTree(tester, [
+      Person(id: 'g1', nameHanja: '一祖', nameHangul: '일조', gender: 'M',
+          spouseHanja: '全州李氏', spouseHangul: '전주이씨',
+          createdAt: t),
+      Person(id: 'g2', nameHanja: '二祖', nameHangul: '이조', gender: 'M',
+          fatherId: 'g1', createdAt: t, childrenNote: '三祖(삼조), 未連(미연)'),
+      Person(id: 'g3', nameHanja: '三祖', nameHangul: '삼조', gender: 'M',
+          fatherId: 'g2', createdAt: t),
+      Person(id: 'g4', nameHanja: '四祖', nameHangul: '사조', gender: 'M',
+          fatherId: 'g3', createdAt: t),
+    ]);
+    expect(find.text('一祖\n일조'), findsOneWidget);
+    expect(find.text('全州李氏\n전주이씨'), findsOneWidget);
+    expect(find.text('三祖\n삼조'), findsOneWidget);
+    expect(find.text('四祖\n사조'), findsNothing);
+    expect(find.text('자녀 1명 더 보기'), findsOneWidget);
+    await tester.tap(find.text('자녀 1명 더 보기'));
+    await tester.pumpAndSettle();
+    expect(find.text('四祖\n사조'), findsOneWidget);
+    expect(find.text('아버지'), findsOneWidget);
+    expect(find.text('윗대 더 보기'), findsOneWidget);
+    // 二祖를 중심으로 하면 연결된 자녀는 한 번만, 메모에만 있는 이름은 후보로 나온다.
+    await tester.tap(find.descendant(
+        of: find.ancestor(of: find.text('二祖\n이조'),
+            matching: find.byType(GestureDetector)).first,
+        matching: find.text('중심으로 보기')));
+    await tester.pumpAndSettle();
+    expect(find.text('三祖\n삼조'), findsOneWidget);
+    expect(find.text('자녀 후보 · 확인 필요'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('텍스트 배우자는 성씨로 표시하고 자동 모친 표시는 원문 미확인으로 구분한다', (tester) async {
     final person = Person(id: 'spouse-display', gender: 'M',
         nameHanja: '格', nameHangul: '격', spouseHangul: '파평윤씨',
