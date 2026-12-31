@@ -847,38 +847,42 @@ class _ResultScreenState extends State<ResultScreen> {
 
   void _showUnparsedRegions() {
     final comparisons = _comparisonNames;
-    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-      title: Text('인물 미분류 구획 ($_reviewRegionCount건)'),
-      content: SizedBox(width: double.maxFinite, child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('원본 이미지와 대조해 누락 인물을 추가하세요. 비교 OCR 후보에는 '
-              '이미 목록에 있는 인물의 다른 판독이 포함될 수 있습니다.'),
-          const SizedBox(height: 8),
-          Flexible(child: ListView.builder(shrinkWrap: true,
-            itemCount: widget.unparsedRegions.length + comparisons.length,
-            itemBuilder: (_, index) {
-              final offset = index - widget.unparsedRegions.length;
-              final candidate = offset < 0 ? null : comparisons[offset];
-              final source = candidate == null
-                  ? widget.unparsedRegions[index] : candidate.rawText ?? '';
-              final title = candidate == null ? '구획 ${index + 1}'
-                  : '비교 OCR 후보 · ${candidate.gender == 'F'
-                      ? '女 ${candidate.spouseHanja ?? ''}' : candidate.nameHanja}';
-              return ListTile(title: Text(title),
-                subtitle: SelectableText(source),
-                trailing: TextButton(
-                  onPressed: _saved || _saving ? null : () {
-                    Navigator.pop(ctx);
-                    _addPerson(sourceRegion: source, comparison: candidate);
-                  },
-                  child: const Text('인물 추가'),
-                ));
-            })),
-        ],
-      )),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('닫기'))],
-    ));
+    showDialog<void>(context: context, builder: (ctx) {
+      Widget tile(String title, String source, [Person? candidate]) => ListTile(
+          title: Text(title), subtitle: SelectableText(source),
+          trailing: TextButton(
+            onPressed: _saved || _saving ? null : () {
+              Navigator.pop(ctx);
+              _addPerson(sourceRegion: source, comparison: candidate);
+            },
+            child: const Text('인물 추가'),
+          ));
+      return AlertDialog(
+        title: Text('인물 미분류 구획 ($_reviewRegionCount건)'),
+        content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('원본 이미지와 대조해 누락 인물을 추가하세요. 子·女 표시가 없는 기록은 '
+                '앞 쪽 인물에게서 이어진 내용일 수 있으니 앞 쪽을 먼저 확인하세요.'),
+            const SizedBox(height: 8),
+            for (final (index, source) in widget.unparsedRegions.indexed)
+              tile('구획 ${index + 1}', source),
+            if (comparisons.isNotEmpty) ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              initiallyExpanded: widget.unparsedRegions.isEmpty,
+              title: Text('다르게 읽은 이름 ${comparisons.length}건'),
+              subtitle: const Text('다른 엔진의 판독입니다. 대부분 이미 목록에 있는 인물이지만 '
+                  '빠진 형제가 섞여 있을 수 있습니다.'),
+              children: [for (final candidate in comparisons)
+                tile('비교 OCR 후보 · ${candidate.gender == 'F'
+                    ? '女 ${candidate.spouseHanja ?? ''}' : candidate.nameHanja}',
+                    candidate.rawText ?? '', candidate)],
+            ),
+          ]),
+        )),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('닫기'))],
+      );
+    });
   }
 
   @override

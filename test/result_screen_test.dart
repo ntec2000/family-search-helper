@@ -37,6 +37,22 @@ void main() {
     expect(find.textContaining('새 한자 엔진을 쓰지 못해'), findsNothing);
   });
 
+  testWidgets('다른 엔진의 판독은 미분류 구획과 나누어 접어 둔다', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: ResultScreen(
+        rawText: '子甲順', unparsedRegions: const ['命來 配慶州李氏'],
+        comparisonNames: [Person(id: 'c', nameHanja: '甲川', gender: 'M', rawText: '子甲川')],
+        persons: [Person(id: 'a', nameHanja: '甲順', gender: 'M')],
+        imagePath: 'missing-test-image')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('인물 미분류 구획'));
+    await tester.pumpAndSettle();
+    expect(find.text('命來 配慶州李氏'), findsOneWidget);
+    expect(find.text('비교 OCR 후보 · 甲川'), findsNothing);
+    await tester.tap(find.text('다르게 읽은 이름 1건'));
+    await tester.pumpAndSettle();
+    expect(find.text('비교 OCR 후보 · 甲川'), findsOneWidget);
+  });
+
   testWidgets('읽지 못한 세대 칸이 있으면 빠졌다고 알린다', (tester) async {
     await tester.pumpWidget(MaterialApp(home: ResultScreen(
         rawText: '子甲順', unreadRows: const [2, 5],
