@@ -9,7 +9,7 @@ void main() {
     final visited = <int>[];
     final texts = <String>[];
     final labels = <String?>[];
-    await OcrService.readRowsInOrder(4, (index) async {
+    final failed = await OcrService.readRowsInOrder(4, (index) async {
       visited.add(index);
       if (index == 1) throw StateError('구획 OCR 실패');
       texts.add(['子格', '', '子承烈', '子賢東'][index]);
@@ -18,6 +18,7 @@ void main() {
     final whole = result('전체 페이지 비교 원문');
     final combined = OcrService.useSegmentedOrWhole(whole, texts, [],
         generationLabels: labels);
+    expect(failed, [2]);
     expect(visited, [0, 1, 2, 3]);
     expect(combined.regionTexts, ['子格', '子承烈', '子賢東']);
     expect(combined.generationLabels, ['二十一世', '二十三世', '二十四世']);

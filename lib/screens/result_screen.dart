@@ -33,6 +33,9 @@ class ResultScreen extends StatefulWidget {
 
   /// 새 한자 엔진을 쓰지 못한 까닭. 있으면 맨 위에 알린다.
   final String? engineProblem;
+
+  /// 읽다가 실패해 결과에 없는 세대 구획의 번호.
+  final List<int> unreadRows;
   const ResultScreen(
       {super.key,
       required this.rawText,
@@ -42,6 +45,7 @@ class ResultScreen extends StatefulWidget {
       this.sourceDocumentPath,
       this.sourcePageNumber,
       this.engineProblem,
+      this.unreadRows = const [],
       required this.imagePath});
 
   @override
@@ -952,6 +956,13 @@ class _ResultScreenState extends State<ResultScreen> {
                               color: HanjiColors.ju)),
                       SelectableText('원인: ${widget.engineProblem}', maxLines: 2,
                           style: const TextStyle(fontSize: 12, color: HanjiColors.muk)),
+                    ],
+                    if (widget.unreadRows.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text('위에서 ${widget.unreadRows.join(', ')}번째 세대 칸은 읽지 못해 아래 '
+                          '결과에 빠져 있습니다. 사진을 다시 읽거나 직접 추가하세요.',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                              color: HanjiColors.ju)),
                     ],
                     if (_reviewRegionCount > 0)
                       TextButton.icon(

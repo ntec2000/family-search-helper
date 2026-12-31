@@ -37,6 +37,15 @@ void main() {
     expect(find.textContaining('새 한자 엔진을 쓰지 못해'), findsNothing);
   });
 
+  testWidgets('읽지 못한 세대 칸이 있으면 빠졌다고 알린다', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: ResultScreen(
+        rawText: '子甲順', unreadRows: const [2, 5],
+        persons: [Person(id: 'a', nameHanja: '甲順', gender: 'M')],
+        imagePath: 'missing-test-image')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('위에서 2, 5번째 세대 칸은 읽지 못해'), findsOneWidget);
+  });
+
   for (final size in [const Size(360, 740), const Size(740, 360)]) {
   testWidgets('$size 확대 글씨에서도 안내와 인물 목록을 스크롤한다', (tester) async {
     tester.view.physicalSize = size;

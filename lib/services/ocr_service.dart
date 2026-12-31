@@ -106,7 +106,7 @@ class OcrService {
     final evidence = <SourceEvidence?>[];
     // Retry views are small images; each retry reads up to four of them.
     var nameRetriesLeft = 24;
-    await readRowsInOrder(regions.length, (i) async {
+    final unreadRows = await readRowsInOrder(regions.length, (i) async {
       final row = regions[i];
       onProgress?.call('세대 구획 ${i + 1}/${regions.length} 한자 인식 중...');
       final cuts = await compute(genealogyOcrColumnCuts, row.body);
@@ -269,21 +269,26 @@ class OcrService {
     });
     return useSegmentedOrWhole(wholePage, texts, rawColumns,
         generationLabels: generationLabels,
-        headingAlternatives: headingAlternatives, evidence: evidence);
+        headingAlternatives: headingAlternatives, evidence: evidence)
+      ..unreadRows = unreadRows;
   }
 
   /// A failed generation row must not discard completed rows or skip later rows.
   /// The caller retains each successful row and falls back to whole-page OCR
-  /// only when no row contains readable text.
-  static Future<void> readRowsInOrder(
+  /// only when no row contains readable text. Returns the numbers (from 1) of
+  /// the rows that failed, so the reviewer can be told what is missing.
+  static Future<List<int>> readRowsInOrder(
       int count, Future<void> Function(int) readRow) async {
+    final failed = <int>[];
     for (var i = 0; i < count; i++) {
       try {
         await readRow(i);
       } catch (_) {
         // Continue in source order; never reuse another row's text or label.
+        failed.add(i + 1);
       }
     }
+    return failed;
   }
 
   static final _adoptedHeading = RegExp(r'^[系繼]子');
@@ -872,6 +877,9 @@ class OcrResult {
 
   /// [regionTexts]와 차례가 같은 원본 위치와 후보 글자.
   final List<SourceEvidence?>? evidence;
+
+  /// 읽다가 실패해 빠진 세대 구획의 번호(위에서부터 1). 검수자에게 알린다.
+  List<int> unreadRows = const [];
   OcrResult({required this.text, required this.rawBlocks,
       this.alternatives = const [], this.wholePageAlternatives = const [], this.regionTexts = const [], this.generationLabels, this.evidence});
 }

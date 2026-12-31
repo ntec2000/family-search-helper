@@ -92,18 +92,27 @@ class HanjaRecognizer {
   static String? _runProblem;
 
   /// 앞서 읽은 쪽의 계산 실패를 새 쪽의 문제로 알리지 않는다.
-  static void startPage() => _runProblem = null;
+  static void startPage() => _loadProblem = _runProblem = null;
 
   final OrtSession _session;
   final List<String> _characters;
 
   /// 모델을 쓸 수 없는 기기·브라우저에서는 null이며 기존 엔진만 쓴다.
-  static Future<HanjaRecognizer?> load() => _shared ??=
-      _load('assets/ocr/ppocrv6_small_top3_f32.onnx', 'assets/ocr/ppocrv6_characters.txt');
+  /// 잠깐의 메모리 부족으로 실패했을 수 있으므로 다음 쪽에서 다시 연다.
+  static Future<HanjaRecognizer?> load() async {
+    final loaded = await (_shared ??=
+        _load('assets/ocr/ppocrv6_small_top3_f32.onnx', 'assets/ocr/ppocrv6_characters.txt'));
+    if (loaded == null) _shared = null;
+    return loaded;
+  }
 
   /// 한글·숫자를 읽는 모델. 글자표에 한자가 없어 [MixedColumn]에서 함께 쓴다.
-  static Future<HanjaRecognizer?> loadKorean() => _korean ??=
-      _load('assets/ocr/korean_top3_f32.onnx', 'assets/ocr/korean_characters.txt');
+  static Future<HanjaRecognizer?> loadKorean() async {
+    final loaded = await (_korean ??=
+        _load('assets/ocr/korean_top3_f32.onnx', 'assets/ocr/korean_characters.txt'));
+    if (loaded == null) _korean = null;
+    return loaded;
+  }
 
   static Future<HanjaRecognizer?> _load(String model, String characterList) async {
     try {

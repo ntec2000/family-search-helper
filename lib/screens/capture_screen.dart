@@ -479,6 +479,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
               comparisonNames: comparisonNames,
               imagePath: _sourcePath ?? path,
               engineProblem: HanjaRecognizer.problem,
+              unreadRows: ocr.unreadRows,
               sourceDocumentPath: _sourceDocumentPath,
               sourcePageNumber: _sourcePageNumber),
         ),
