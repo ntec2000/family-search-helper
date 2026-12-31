@@ -1,4 +1,5 @@
 import '../widgets/source_image.dart';
+import '../widgets/source_snippet.dart';
 import '../widgets/candidate_editor.dart';
 import '../widgets/family_candidates_dialog.dart';
 import 'package:flutter/material.dart';
@@ -550,8 +551,9 @@ class _ResultScreenState extends State<ResultScreen> {
     try {
       final stored = await DbService.instance.listPersons();
       if (!mounted) return;
-      final savedIds = _persons.map((p) => p.id).toSet();
-      final verified = stored.where((p) => savedIds.contains(p.id)).toList();
+      // 족보에 적힌 차례대로 보여야 원본과 맞춰 보기 쉽다.
+      final storedById = {for (final p in stored) p.id: p};
+      final verified = [for (final p in _persons) ?storedById[p.id]];
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -812,7 +814,10 @@ class _ResultScreenState extends State<ResultScreen> {
       ...FamilyNameCandidates.fromPerson(person)];
     final selected = await showDialog<List<FamilyNameCandidate>>(
       context: context, builder: (_) => FamilyCandidatesDialog(
-          rows: rows, existingIds: _persons.map((p) => p.id).toSet()));
+          rows: rows, existingIds: _persons.map((p) => p.id).toSet(),
+          sourceNames: {for (final p in _persons)
+            p.id: [p.nameHanja, p.nameHangul, p.spouseHanja ?? '', '이름 미상']
+                .firstWhere((name) => name.trim().isNotEmpty)}));
     if (selected == null || selected.isEmpty || !mounted || _saved || _saving) return;
     setState(() {
       final ids = _persons.map((p) => p.id).toSet();
@@ -877,7 +882,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final hangulText = HanjaDict.instance.toHangul(widget.rawText);
     return Scaffold(
       appBar: AppBar(
-        title: Text('인식 결과 (${_persons.length}명)'),
+        title: Text('결과 ${_persons.length}명'),
         actions: [
           if (_reviewRegionCount > 0)
             IconButton(icon: const Icon(Icons.find_in_page_outlined),
@@ -889,10 +894,10 @@ class _ResultScreenState extends State<ResultScreen> {
             tooltip: '성씨 입력',
             onPressed: _saved || _saving ? null : _applySurname,
           ),
-          IconButton(
+          if (!_saved && _excluded.isNotEmpty) IconButton(
             icon: const Icon(Icons.undo),
             tooltip: '제외 복원',
-            onPressed: _saved || _saving || _excluded.isEmpty ? null : _restoreLastExcluded,
+            onPressed: _saving ? null : _restoreLastExcluded,
           ),
           IconButton(
             icon: const Icon(Icons.person_add_alt_1),
@@ -1268,7 +1273,8 @@ class _PersonList extends StatelessWidget {
                 ]),
               ),
             Card(
-          child: ListTile(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ListTile(
             title: Text(nameLine,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
@@ -1319,14 +1325,7 @@ class _PersonList extends StatelessWidget {
                         : HanjiColors.ju,
                   )
                 : null,
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (!saved && !relationshipMode)
-                IconButton(
-                  tooltip: '인물 아님 · 후보 제외',
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                  onPressed: () => onDelete(p),
-                ),
-              PopupMenuButton<String>(
+            trailing: PopupMenuButton<String>(
               tooltip: '인물 작업 메뉴 · 인물 아님 제외',
               icon: const Icon(Icons.more_vert),
               onSelected: (action) {
@@ -1400,12 +1399,27 @@ class _PersonList extends StatelessWidget {
                           title: Text('인물 아님 — 후보 제외'))),
               ],
             ),
-            ]),
             onTap: saved ? () => Navigator.push(
                 context,
                 MaterialPageRoute(
                     builder: (_) => PersonCardScreen(personId: p.id))) : null,
           ),
+          // 그림만으로는 뜻을 알기 어려워 자주 쓰는 일은 글자로 적는다.
+          Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 6), child: Wrap(children: [
+            if (SourceSnippet.available(p))
+              Tooltip(message: '원본 사진에서 위치 보기', excludeFromSemantics: true, child: TextButton.icon(
+                onPressed: () => SourceSnippet.showWhole(context, p),
+                icon: const Icon(Icons.image_search), label: const Text('원본 위치'))),
+            if (!saved && !relationshipMode) ...[
+              TextButton.icon(onPressed: () => onEdit(p),
+                icon: const Icon(Icons.edit_note), label: const Text('고치기')),
+              Tooltip(message: '인물 아님 · 후보 제외', excludeFromSemantics: true, child: TextButton.icon(
+                onPressed: () => onDelete(p),
+                style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                icon: const Icon(Icons.delete_outline), label: const Text('제외'))),
+            ],
+          ])),
+          ]),
             ),
           ],
         );

@@ -44,7 +44,7 @@ class AboutScreen extends StatelessWidget {
                 Text('Family Search Helper',
                     style: TextStyle(fontSize: 12, color: HanjiColors.mukSoft, letterSpacing: 2)),
                 SizedBox(height: 16),
-                Text('v3.7.1',
+                Text('v3.8.0',
                     style: TextStyle(fontSize: 14, color: HanjiColors.ju, letterSpacing: 2)),
               ],
             ),
@@ -174,6 +174,15 @@ class AboutScreen extends StatelessWidget {
               padding: EdgeInsets.all(8),
               child: Column(
                 children: [
+                  _Hist(
+                    ver: 'v3.8.0',
+                    date: '2027-01-01 · 원본 위치와 후보 글자',
+                    items: [
+                      '인물마다 원본 사진 속 자리와 다른 후보 글자를 보여 주고, 눌러서 고르거나 □로 남길 수 있음',
+                      '벌려 적은 이름과 위아래로 나뉜 글자의 끝 글자가 빠지던 문제, 여백의 세대 표시 판독 개선',
+                    ],
+                  ),
+                  Divider(),
                   _Hist(
                     ver: 'v3.7.1',
                     date: '2026-12-30 · 기울고 휜 사진 판독',

@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 import '../models/person.dart';
+import '../models/source_evidence.dart';
 import 'hanja_dict.dart';
 import 'lunar_service.dart';
 import 'genealogy.dart';
@@ -58,7 +59,7 @@ class JokboParser {
   /// 구획 사이에서 이름을 놓쳐도 앞 인물에게 다음 구획의 정보가 붙지 않게 한다.
   static List<Person> parseRegions(List<String> regions, {String? sourceImagePath,
       String? clanHanjaOverride, String? clanHangulOverride,
-      List<String?>? generationLabels}) {
+      List<String?>? generationLabels, List<SourceEvidence?>? evidence}) {
     if (generationLabels != null && generationLabels.length != regions.length) {
       throw ArgumentError('인물 구획과 세대 표제 수가 다릅니다.');
     }
@@ -82,6 +83,19 @@ class JokboParser {
               : '여백 세대 표제 ($label) · OCR 후보';
           person.sega ??= generation;
           person.note = [if ((person.note ?? '').isNotEmpty) person.note!, note].join(' / ');
+        }
+      }
+      final source = evidence != null && evidence.length == regions.length
+          ? evidence[index] : null;
+      if (source != null) {
+        for (final person in entries) {
+          person.sourceArea = source.area;
+          person.ocrCandidates = {
+            for (final (key, name) in [('name_hanja', person.nameHanja),
+                if (person.gender == 'F') ('spouse_hanja', person.spouseHanja ?? '')])
+              if (source.candidatesFor(name) case final found when found.isNotEmpty)
+                key: found,
+          };
         }
       }
       persons.addAll(entries);

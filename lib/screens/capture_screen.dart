@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pdfx/pdfx.dart';
 import '../models/person.dart';
+import '../models/source_evidence.dart';
 import '../services/ocr_service.dart';
 import '../services/image_store.dart';
 import '../services/pdf_import.dart';
@@ -131,6 +132,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
   /// 미리보기로 표시 중인 (촬영·선택한) 이미지 경로.
   String? _previewPath;
   String? _sourcePath;
+
+  /// 판독할 부분이 원본 사진에서 차지하는 자리. 자르지 않았으면 전체다.
+  static const _whole = [0.0, 0.0, 1.0, 1.0];
+  List<double> _cropArea = _whole;
   String? _sourceDocumentPath;
   int? _sourcePageNumber;
   String? _sourceLabel;
@@ -229,6 +234,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       setState(() {
         _previewPath = source;
         _sourcePath = source;
+        _cropArea = _whole;
         _sourceDocumentPath = null;
         _sourcePageNumber = null;
         _sourceLabel = '카메라 촬영';
@@ -257,6 +263,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
         setState(() {
           _previewPath = sourcePath;
           _sourcePath = sourcePath;
+          _cropArea = _whole;
           _sourceDocumentPath = null;
           _sourcePageNumber = null;
           _sourceLabel = x.name;
@@ -273,12 +280,18 @@ class _CaptureScreenState extends State<CaptureScreen> {
   Future<void> _cropImage() async {
     final path = _previewPath;
     if (path == null || _busy) return;
+    var chosen = _whole;
     final cropped = await Navigator.push<String?>(
       context,
-      MaterialPageRoute(builder: (_) => CropScreen(imagePath: path)),
+      MaterialPageRoute(builder: (_) => CropScreen(imagePath: path,
+          onArea: (area) => chosen = area)),
     );
     if (cropped != null && cropped.isNotEmpty && mounted) {
-      setState(() => _previewPath = cropped);
+      setState(() {
+        _previewPath = cropped;
+        // 자른 것을 다시 자를 수 있으므로 원본 기준으로 이어서 계산한다.
+        _cropArea = SourceEvidence.within(_cropArea, chosen);
+      });
     }
   }
 
@@ -363,7 +376,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
       final image = await storeImageBytes(rendered, temporary: false, extension: 'png');
       if (mounted) {
         setState(() {
-          _previewPath = image; _sourcePath = image;
+          _previewPath = image; _sourcePath = image; _cropArea = _whole;
           _sourceDocumentPath = original; _sourcePageNumber = pageNumber;
           _sourceLabel = '${file.name} · $pageNumber쪽'; _status = '';
         });
@@ -436,7 +449,12 @@ class _CaptureScreenState extends State<CaptureScreen> {
         clanHanjaOverride: _surnameHanja,
         clanHangulOverride: _surnameHangul,
         generationLabels: ocr.generationLabels,
+        evidence: ocr.evidence,
       );
+      for (final person in persons) {
+        final area = person.sourceArea;
+        if (area != null) person.sourceArea = SourceEvidence.within(_cropArea, area);
+      }
       final comparisonNames = JokboParser.reviewAlternativeNames(
           ocr.wholePageAlternatives, persons,
           clanHanja: _surnameHanja, clanHangul: _surnameHangul);
@@ -551,6 +569,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     _camera?.dispose();
     setState(() {
       _previewPath = null;
+      _cropArea = _whole;
       _sourcePath = null;
       _sourceDocumentPath = null;
       _sourcePageNumber = null;

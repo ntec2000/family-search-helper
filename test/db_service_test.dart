@@ -48,7 +48,7 @@ void main() {
     expect(legacyPerson.rawText, '기존 원문 보존');
     expect(legacyPerson.reviewStatus, Person.reviewUnreviewed);
     expect(legacyPerson.ocrNameHanja, isNull);
-    expect(await service.db.getVersion(), 11);
+    expect(await service.db.getVersion(), 12);
   });
 
   tearDownAll(() async {
@@ -365,6 +365,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.runAsync(() => service.listPersons());
     await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('인물 상세를 저장해도 음력 원문이 양력 칸으로 넘어가지 않는다', (tester) async {
+    final person = Person(id: 'lunar-only', nameHanja: '格', gender: 'M',
+        birthDateLunar: '壬辰', deathDateLunar: '庚申八月三日');
+    await tester.runAsync(() => service.upsertPerson(person));
+    await tester.pumpWidget(MaterialApp(home: PersonCardScreen(personId: person.id)));
+    await tester.runAsync(() => service.getPerson(person.id));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.save));
+    await tester.runAsync(() => service.listPersons());
+    await tester.pump();
+    final saved = (await tester.runAsync(() => service.getPerson(person.id)))!;
+    expect(saved.updatedAt, isNot(person.updatedAt));
+    expect(saved.birthDateLunar, '壬辰');
+    expect(saved.birthDateSolar, isNull);
+    expect(saved.deathDateLunar, '庚申八月三日');
+    expect(saved.deathDateSolar, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

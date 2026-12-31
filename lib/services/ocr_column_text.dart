@@ -6,22 +6,31 @@ String assembleOcrColumns(List<String> columns) {
 
 /// 큰 글씨 표제는 판독에 실패해도 앞 인물의 주석과 합치지 않는다.
 List<String> assembleOcrEntries(List<String> columns,
+    {List<bool>? headings, List<bool>? startsLow}) =>
+    [for (final entry in assembleOcrEntryColumns(columns,
+        headings: headings, startsLow: startsLow)) entry.text];
+
+/// 항목마다 어느 열에서 왔는지 함께 돌려준다. 첫 번호가 표제 열이다.
+List<({String text, List<int> columns})> assembleOcrEntryColumns(List<String> columns,
     {List<bool>? headings, List<bool>? startsLow}) {
   if ((headings != null && headings.length != columns.length) ||
       (startsLow != null && startsLow.length != columns.length)) {
     throw ArgumentError('열과 표제 경계 수가 다릅니다.');
   }
-  final entries = <String>[];
+  final entries = <({String text, List<int> columns})>[];
   final output = StringBuffer();
+  var used = <int>[];
+  void finish() {
+    if (output.isNotEmpty) entries.add((text: output.toString().trim(), columns: used));
+    output.clear();
+    used = [];
+  }
   for (var i = 0; i < columns.length; i++) {
     final text = joinFragmentedHeadingLines(columns[i]);
     // 명시적인 표제는 OCR이 인명을 놓쳤어도 경계를 유지한다.
     // 빈 열은 새로운 인물 경계를 만들지 않는다.
     if (text.isEmpty) {
-      if (headings?[i] == true && output.isNotEmpty) {
-        entries.add(output.toString().trim());
-        output.clear();
-      }
+      if (headings?[i] == true) finish();
       continue;
     }
     // 子坐午向 같은 묘지 표기와 干支의 子를 이름 표제로 보지 않는다.
@@ -31,14 +40,14 @@ List<String> assembleOcrEntries(List<String> columns,
     // the parser could attach its facts to either the wrong person or a new one.
     if (startsLow?[i] == true && personMarker) continue;
     if (headings?[i] == true || personMarker) {
-      if (output.isNotEmpty) entries.add(output.toString().trim());
-      output.clear();
+      finish();
       output.write('${text.replaceAll(RegExp(r'\s+'), ' ')} ');
     } else {
       output.write(text.replaceAll(RegExp(r'\s+'), ''));
     }
+    used.add(i);
   }
-  if (output.toString().trim().isNotEmpty) entries.add(output.toString().trim());
+  if (output.toString().trim().isNotEmpty) finish();
   return entries;
 }
 

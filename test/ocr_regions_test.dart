@@ -24,9 +24,36 @@ void main() {
     expect(body.width, 1800);
     expect(body.height, 759);
     final first = img.decodePng(rows.first.generationMargin!)!;
-    final second = img.decodePng(rows.last.generationMargin!)!;
     expect(first.any((pixel) => img.getLuminance(pixel) < 180), isTrue);
-    expect(second.any((pixel) => img.getLuminance(pixel) < 180), isFalse);
+    // 글자가 없는 여백은 읽을 것이 없으므로 넘기지 않는다.
+    expect(rows.last.generationMargin, isNull);
+  });
+
+  test('띄엄띄엄 찍힌 세대 표시는 붙이고 책 바깥의 검은 바닥은 뺀다', () {
+    final image = img.Image(width: 400, height: 600);
+    final black = img.ColorRgb8(0, 0, 0);
+    img.fill(image, color: img.ColorRgb8(255, 255, 255));
+    for (final y in [30, 300, 570]) {
+      img.drawLine(image, x1: 25, y1: y, x2: 330, y2: y, color: black, thickness: 2);
+    }
+    img.drawLine(image, x1: 330, y1: 30, x2: 330, y2: 570, color: black, thickness: 2);
+    for (final y in [50, 110, 170]) {
+      img.fillRect(image, x1: 338, y1: y, x2: 354, y2: y + 16, color: black);
+    }
+    img.fillRect(image, x1: 375, y1: 150, x2: 399, y2: 599, color: black);
+    final rows = genealogyOcrRows(Uint8List.fromList(img.encodePng(image)));
+    final label = img.decodePng(rows.first.generationMargin!)!;
+    // 글자 셋(각 17)과 줄인 간격 둘. 원래 간격 43씩과 바깥 검은 면은 남지 않는다.
+    expect(label.height / (label.width - 32), lessThan(5));
+    var inked = 0;
+    for (var y = 0; y < label.height; y++) {
+      if (img.getLuminance(label.getPixel(label.width ~/ 2, y)) < 128 &&
+          (y == 0 || img.getLuminance(label.getPixel(label.width ~/ 2, y - 1)) >= 128)) {
+        inked++;
+      }
+    }
+    expect(inked, 3);
+    expect(rows.last.generationMargin, isNull);
   });
 
   test('온전한 여백 표제를 해당 행에만 적용하며 본문과 충돌하면 기록한다', () {

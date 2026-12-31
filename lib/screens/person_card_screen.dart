@@ -10,6 +10,8 @@ import '../services/genealogy.dart';
 import '../services/place_display.dart';
 import '../services/unknown_spouse_name.dart';
 import '../theme/traditional_theme.dart';
+import '../widgets/glyph_choices.dart';
+import '../widgets/source_snippet.dart';
 
 class PersonCardScreen extends StatefulWidget {
   final String personId;
@@ -25,6 +27,7 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
   late TextEditingController _surnameHanja, _surnameHangul, _sega;
   late TextEditingController _birth, _birthPlace;
   late TextEditingController _death, _deathPlace;
+  late TextEditingController _birthSource, _deathSource;
   late TextEditingController _marriage, _marriagePlace, _spouse, _spouseFather,
       _spouseMother, _burial;
   late TextEditingController _children, _sonsInLaw, _inLaws, _inLawsSpouse;
@@ -71,10 +74,12 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
       _bongwan = TextEditingController(text: p.bongwan ?? '');
       _pa = TextEditingController(text: p.pa ?? '');
       _birth = TextEditingController(
-          text: p.birthDateSolar ?? p.birthDateLunar ?? '');
+          text: p.birthDateSolar ?? '');
+      _birthSource = TextEditingController(text: p.birthDateLunar ?? '');
       _birthPlace = TextEditingController(text: p.birthPlace ?? '');
       _death = TextEditingController(
-          text: p.deathDateSolar ?? p.deathDateLunar ?? '');
+          text: p.deathDateSolar ?? '');
+      _deathSource = TextEditingController(text: p.deathDateLunar ?? '');
       _deathPlace = TextEditingController(text: p.deathPlace ?? '');
       _marriage = TextEditingController(text: p.marriageDate ?? '');
       _marriagePlace = TextEditingController(text: p.marriagePlace ?? '');
@@ -112,8 +117,10 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
       ..ho = _orNull(_ho.text)
       ..bongwan = _orNull(_bongwan.text)
       ..pa = _orNull(_pa.text)
+      ..birthDateLunar = _orNull(_birthSource.text)
       ..birthDateSolar = _orNull(_birth.text)
       ..birthPlace = _orNull(_birthPlace.text)
+      ..deathDateLunar = _orNull(_deathSource.text)
       ..deathDateSolar = _orNull(_death.text)
       ..deathPlace = _orNull(_deathPlace.text)
       ..marriageDate = _orNull(_marriage.text)
@@ -153,6 +160,12 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
     });
   }
 
+  /// 양력이 없으면 원문 날짜를, 둘 다 있으면 원문을 괄호로 함께 적는다.
+  static String _date(TextEditingController solar, TextEditingController source) {
+    final written = source.text.trim(), date = solar.text.trim();
+    return written.isEmpty ? date : date.isEmpty ? written : '$date ($written)';
+  }
+
   void _shareAsText() {
     if (_p == null) return;
     final d = HanjaDict.instance;
@@ -165,11 +178,11 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
       ..writeln('성(姓): ${_surnameHangul.text} ${_surnameHanja.text}')
       ..writeln('성별: ${p.gender == 'M' ? '남' : p.gender == 'F' ? '여' : '미상'}'
           '${p.sega != null ? '   世: ${p.sega}' : ''}')
-      ..writeln('출생: ${_birth.text}   출생지: $birthPlace')
+      ..writeln('출생: ${_date(_birth, _birthSource)}   출생지: $birthPlace')
       ..writeln('결혼: ${p.marriageDate ?? ''}   배우자: ${d.annotate(p.spouseHanja ?? '')}')
       ..writeln('배우자 부친: ${d.annotate(p.spouseFather ?? '')}'
           '   배우자 모친: ${p.spouseMother?.trim().isNotEmpty == true ? p.spouseMother : (p.spouseFather?.trim().isNotEmpty == true ? '${d.annotate(p.spouseFather!)}의 부인 (이름 미상)' : '미상')}')
-      ..writeln('사망: ${_death.text}   사망지: $deathPlace')
+      ..writeln('사망: ${_date(_death, _deathSource)}   사망지: $deathPlace')
       ..writeln('매장: ${p.burialPlace ?? ''}')
       ..writeln('字: ${d.annotate(p.ja ?? '')}   號: ${d.annotate(p.ho ?? '')}')
       ..writeln('本貫: ${d.annotate(p.bongwan ?? '')}   派: ${p.pa ?? ''}')
@@ -222,7 +235,10 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
                   const SizedBox(width: 8),
                   Expanded(child: _row(_surnameHanja, '성 (한자)', annotate: true)),
                 ]),
+                if (SourceSnippet.available(_p!)) SourceSnippet(person: _p!),
                 _row(_hanja, '이름 (한자)', annotate: true),
+                if (_p!.ocrCandidates['name_hanja'] case final choices?)
+                  GlyphChoices(controller: _hanja, choices: choices),
                 _row(_hangul, '이름 (한글)'),
                 _row(_roman, '이름 (로마자)',
                     suffix: IconButton(
@@ -242,9 +258,11 @@ class _PersonCardScreenState extends State<PersonCardScreen> {
                       child: _row(_sega, '世 (세)', keyboard: TextInputType.number)),
                 ]),
                 _section('출생·사망 정보'),
-                _row(_birth, '출생일 (추정 시 "대략 ○○○○")', annotate: true),
+                _row(_birthSource, '출생 원문 (간지·음력)', annotate: true),
+                _row(_birth, '출생일 양력 (추정 시 "대략 ○○○○")', annotate: true),
                 _row(_birthPlace, '출생지 (모르면 비워두기)'),
-                _row(_death, '사망일 (추정 가능 시 "대략 ○○○○")', annotate: true),
+                _row(_deathSource, '사망 원문 (간지·음력)', annotate: true),
+                _row(_death, '사망일 양력 (추정 가능 시 "대략 ○○○○")', annotate: true),
                 _row(_deathPlace, '사망지 (모르면 비워두기)'),
                 _row(_burial, '매장지 (墓)', annotate: true),
                 _section('가족 정보'),

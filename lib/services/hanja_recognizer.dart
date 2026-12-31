@@ -55,6 +55,12 @@ class HanjaReading {
     ], others);
   }
 
+  /// 글자마다 [고른 글자, 밀린 후보…].
+  List<List<String>> get choices => [
+    for (var at = 0; at < glyphs.length; at++)
+      {glyphs[at].text, if (at < others.length) ...others[at]}.toList(),
+  ];
+
   String get text => glyphs.map((glyph) => glyph.text).join();
   double get lowest => glyphs.isEmpty ? 0
       : glyphs.map((glyph) => glyph.score).reduce((a, b) => a < b ? a : b);

@@ -5,8 +5,11 @@ import '../services/family_name_candidates.dart';
 class FamilyCandidatesDialog extends StatefulWidget {
   final List<FamilyNameCandidate> rows;
   final Set<String> existingIds;
+
+  /// 후보가 나온 인물의 표시 이름. 내부 번호를 화면에 보이지 않으려고 함께 받는다.
+  final Map<String, String> sourceNames;
   const FamilyCandidatesDialog({super.key, required this.rows,
-      required this.existingIds});
+      required this.existingIds, this.sourceNames = const {}});
   @override
   State<FamilyCandidatesDialog> createState() => _FamilyCandidatesDialogState();
 }
@@ -40,7 +43,7 @@ class _FamilyCandidatesDialogState extends State<FamilyCandidatesDialog> {
               title: Text('${index + 1}. ${row.displayLabel}'),
               subtitle: Text('${row.role}${row.placeholder ? " · 생성 표시명" : ""}'
                   '${!_available(row) ? " · 이미 목록에 있음" : ""}'
-                  ' · 원본 인물 ID: ${row.sourcePersonId}'),
+                  '${widget.sourceNames[row.sourcePersonId] == null ? '' : ' · ${widget.sourceNames[row.sourcePersonId]}의 기록에서 나온 이름'}'),
             );
           })),
       ],

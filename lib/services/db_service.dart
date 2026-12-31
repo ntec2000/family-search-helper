@@ -21,7 +21,7 @@ class DbService {
         (await getApplicationDocumentsDirectory()).path, 'family_search.db');
     _db = await openDatabase(
       path,
-      version: 11,
+      version: 12,
       onCreate: (db, v) async {
         await db.execute('''
           CREATE TABLE persons (
@@ -46,6 +46,7 @@ class DbService {
             source_image_path TEXT, raw_text TEXT,
             source_document_path TEXT, source_page_number INTEGER,
             ocr_name_hanja TEXT, review_status TEXT, reviewed_at TEXT,
+            source_area TEXT, ocr_candidates TEXT,
             created_at TEXT, updated_at TEXT
           )''');
         await db.execute(
@@ -55,6 +56,15 @@ class DbService {
             'CREATE TABLE app_config (k TEXT PRIMARY KEY, v TEXT)');
       },
       onUpgrade: (db, oldV, newV) async {
+        if (oldV < 12) {
+          // 원본 사진에서의 위치와 OCR 후보 글자. 기존 인물은 빈 채로 둔다.
+          final schema = await db.rawQuery('PRAGMA table_info(persons)');
+          for (final col in const ['source_area', 'ocr_candidates']) {
+            if (!schema.any((column) => column['name'] == col)) {
+              await db.execute('ALTER TABLE persons ADD COLUMN $col TEXT');
+            }
+          }
+        }
         if (oldV < 11) {
           // 두 갈래 개발본이 같은 버전 8에 서로 다른 컬럼을 넣었다(원본 PDF 위치와
           // 확인 필요 사유). 어느 쪽 앱에서 올라오든 빠진 컬럼만 채운다.

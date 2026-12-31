@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/person.dart';
+import 'glyph_choices.dart';
+import 'source_snippet.dart';
 
 /// DB에 쓰지 않고 검토 중인 인물의 복사본만 수정한다.
 class CandidateEditor extends StatefulWidget {
@@ -73,6 +75,10 @@ class _CandidateEditorState extends State<CandidateEditor> {
             child: Text('OCR 원래 판독: ${widget.person.ocrNameHanja} '
                 '(수정해도 이 기록은 그대로 보존됩니다)',
                 key: const Key('ocr-original-reading'))),
+        if (SourceSnippet.available(widget.person))
+          Padding(padding: const EdgeInsets.only(top: 8),
+              child: SourceSnippet(person: widget.person)),
+        const SizedBox(height: 16),
         DropdownButtonFormField<String>(
           initialValue: _gender,
           decoration: const InputDecoration(labelText: '성별'),
@@ -81,11 +87,16 @@ class _CandidateEditorState extends State<CandidateEditor> {
             DropdownMenuItem(value: 'U', child: Text('미상'))],
           onChanged: (value) => setState(() => _gender = value ?? 'U'),
         ),
+        const SizedBox(height: 14),
         TextField(controller: _generation, keyboardType: TextInputType.number,
             decoration: InputDecoration(labelText: '세대(世)', errorText: _error)),
-        for (final entry in fields.entries)
+        for (final entry in fields.entries) ...[
+          const SizedBox(height: 14),
           TextField(controller: _fields[entry.key], maxLines: entry.key == 'note' ? 3 : 1,
             decoration: InputDecoration(labelText: entry.value)),
+          if (widget.person.ocrCandidates[entry.key] case final choices?)
+            GlyphChoices(controller: _fields[entry.key]!, choices: choices),
+        ],
         if (widget.person.rawText?.isNotEmpty == true) ...[
           const SizedBox(height: 16), const Text('인식 원문 (보존)'),
           SelectableText(widget.person.rawText!),

@@ -82,6 +82,14 @@ class Person {
   // 검수 기록 — OCR 판독과 사람이 확정한 값을 구분한다.
   /// 인물 후보를 만든 시점의 OCR·파서 이름 판독. 사람이 수정해도 바꾸지 않는다.
   String? ocrNameHanja;
+
+  /// 원본 사진에서 이 인물의 기록이 있는 자리: 왼쪽, 위, 오른쪽, 아래(0~1).
+  List<double>? sourceArea;
+
+  /// 인식 모델이 낸 글자 후보. 항목(name_hanja, spouse_hanja)마다 글자 순서대로
+  /// [고른 글자, 밀린 후보…]이며, 사람이 이름을 고쳐도 바꾸지 않는다.
+  Map<String, List<List<String>>> ocrCandidates;
+
   /// 'unreviewed' | 'reviewed' | 'uncertain' (사람이 지정한 검수 상태)
   String reviewStatus;
   DateTime? reviewedAt;
@@ -141,11 +149,14 @@ class Person {
     this.sourcePageNumber,
     this.rawText,
     this.ocrNameHanja,
+    this.sourceArea,
+    Map<String, List<List<String>>>? ocrCandidates,
     this.reviewStatus = reviewUnreviewed,
     this.reviewedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : reviewFlags = reviewFlags ?? [],
+  })  : ocrCandidates = ocrCandidates ?? {},
+        reviewFlags = reviewFlags ?? [],
         childrenIds = childrenIds ?? [],
         sonsInLawIds = sonsInLawIds ?? [],
         inLawsIds = inLawsIds ?? [],
@@ -239,6 +250,8 @@ class Person {
         'source_page_number': sourcePageNumber,
         'raw_text': rawText,
         'ocr_name_hanja': ocrNameHanja,
+        'source_area': sourceArea == null ? null : jsonEncode(sourceArea),
+        'ocr_candidates': ocrCandidates.isEmpty ? null : jsonEncode(ocrCandidates),
         'review_status': reviewStatus,
         'reviewed_at': reviewedAt?.toIso8601String(),
         'created_at': createdAt.toIso8601String(),
@@ -306,6 +319,13 @@ class Person {
         sourcePageNumber: m['source_page_number'],
         rawText: m['raw_text'],
         ocrNameHanja: m['ocr_name_hanja'],
+        sourceArea: m['source_area'] == null ? null : [
+          for (final value in jsonDecode(m['source_area']) as List) (value as num).toDouble()],
+        ocrCandidates: m['ocr_candidates'] == null ? null : {
+          for (final MapEntry(:key, :value) in
+              (jsonDecode(m['ocr_candidates']) as Map<String, dynamic>).entries)
+            key: [for (final glyph in value as List) List<String>.from(glyph as List)],
+        },
         reviewStatus: reviewStatuses.contains(m['review_status'])
             ? m['review_status'] as String : reviewUnreviewed,
         reviewedAt: m['reviewed_at'] == null

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:family_search_helper/widgets/app_pinch_zoom.dart';
@@ -42,6 +43,19 @@ void main() {
     expect(scale(tester), closeTo(1, .001));
     expect(find.byKey(const ValueKey('app-pinch-reset')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('목록 끝에서 마우스 바퀴를 굴려도 화면 전체가 커지지 않는다', (tester) async {
+    await tester.pumpWidget(app(Scaffold(body: ListView(children: [
+      for (var i = 0; i < 40; i++) SizedBox(height: 70, child: Text('record $i')),
+    ]))));
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(const Offset(200, 300)));
+    for (final delta in [-600.0, 9000.0, 600.0]) {
+      await tester.sendEventToBinding(mouse.scroll(Offset(0, delta)));
+      await tester.pumpAndSettle();
+      expect(scale(tester), closeTo(1, .001));
+    }
   });
 
   testWidgets('single finger scroll still works without changing app scale',

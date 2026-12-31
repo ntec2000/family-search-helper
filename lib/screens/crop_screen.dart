@@ -11,7 +11,10 @@ import '../theme/traditional_theme.dart';
 /// 잘라낸 이미지의 임시 파일 경로를 Navigator.pop 으로 반환한다. (취소 시 null)
 class CropScreen extends StatefulWidget {
   final String imagePath;
-  const CropScreen({super.key, required this.imagePath});
+
+  /// 잘라 낸 자리(왼쪽, 위, 오른쪽, 아래, 0~1). 인물의 원본 위치를 되짚는 데 쓴다.
+  final void Function(List<double> area)? onArea;
+  const CropScreen({super.key, required this.imagePath, this.onArea});
 
   @override
   State<CropScreen> createState() => _CropScreenState();
@@ -87,6 +90,7 @@ class _CropScreenState extends State<CropScreen> {
       final cropped = img.copyCrop(oriented, x: x, y: y, width: w, height: h);
       final jpg = img.encodeJpg(cropped, quality: 92);
       final path = await storeImageBytes(Uint8List.fromList(jpg));
+      widget.onArea?.call([x / iw, y / ih, (x + w) / iw, (y + h) / ih]);
       if (mounted) Navigator.pop(context, path);
     } catch (e) {
       if (mounted) {

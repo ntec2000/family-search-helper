@@ -8,20 +8,56 @@ import 'package:image/image.dart' as img;
 ///
 /// 줄이 이미 곧은 그림은 그대로 돌려준다. 글자를 지우거나 만들지 않고 자리만 옮기며,
 /// 원본 파일은 바꾸지 않는다.
-img.Image flattenGenealogyPage(img.Image image) {
-  if (image.width < 150 || image.height < 150) return image;
+img.Image flattenGenealogyPage(img.Image image) => flattenGenealogyPageWithMap(image).image;
+
+/// 편 그림과 함께, 그 안의 자리가 원래 사진의 어디였는지 되짚는 표를 돌려준다.
+/// 펴지 않았으면 표는 null이다.
+({img.Image image, PageMap? map}) flattenGenealogyPageWithMap(img.Image image) {
+  if (image.width < 150 || image.height < 150) return (image: image, map: null);
   final small = _Gray.shrink(image);
   final across = _prune(_trace(small), small.width, small.height);
-  if (across.length < 2) return image;
+  if (across.length < 2) return (image: image, map: null);
   final turned = small.transposed();
   final down = _prune(_trace(turned), turned.width, turned.height);
   // 겹줄 테두리에서 한 줄만 잘못 따라간 경우를 거르려고 두 번째로 큰 값을 본다.
   final bends = [for (final line in [...across, ...down]) line.bend]..sort();
-  if (bends.length < 2 || bends[bends.length - 2] < 5) return image;
+  if (bends.length < 2 || bends[bends.length - 2] < 5) return (image: image, map: null);
   // 판독은 폭 1800 안팎의 그림으로 한다. 요즘 휴대폰의 큰 사진을 그대로 펴면 오래 걸린다.
   final copy = image.width <= 2200 ? image
       : img.copyResize(image, width: 2200, interpolation: img.Interpolation.average);
   return _remap(_evenLight(copy, small), small, across, down);
+}
+
+/// 편 그림의 자리(0~1)를 원래 사진의 자리(0~1)로 옮긴다.
+class PageMap {
+  PageMap._(this._columns, this._rows, this._stepX, this._stepY, this._x, this._y);
+  final int _columns, _rows;
+  final double _stepX, _stepY;
+  final Float64List _x, _y;
+
+  (double, double) toSource(double x, double y) {
+    final gx = x / _stepX, gy = y / _stepY;
+    final column = gx.floor().clamp(0, _columns - 2), row = gy.floor().clamp(0, _rows - 2);
+    final fx = gx - column, fy = gy - row, at = row * _columns + column;
+    double mix(Float64List grid) =>
+        (grid[at] * (1 - fx) + grid[at + 1] * fx) * (1 - fy) +
+        (grid[at + _columns] * (1 - fx) + grid[at + _columns + 1] * fx) * fy;
+    return (mix(_x).clamp(0, 1).toDouble(), mix(_y).clamp(0, 1).toDouble());
+  }
+
+  /// 네모난 자리의 둘레를 옮긴 뒤 모두 감싸는 네모.
+  List<double> boxToSource(List<double> box) {
+    final points = [for (var i = 0; i <= 4; i++) ...[
+      toSource(box[0] + (box[2] - box[0]) * i / 4, box[1]),
+      toSource(box[0] + (box[2] - box[0]) * i / 4, box[3]),
+      toSource(box[0], box[1] + (box[3] - box[1]) * i / 4),
+      toSource(box[2], box[1] + (box[3] - box[1]) * i / 4),
+    ]];
+    return [
+      points.map((p) => p.$1).reduce(math.min), points.map((p) => p.$2).reduce(math.min),
+      points.map((p) => p.$1).reduce(math.max), points.map((p) => p.$2).reduce(math.max),
+    ];
+  }
 }
 
 /// 폭 1000으로 줄이고 그늘을 없앤 회색 그림.
@@ -331,7 +367,7 @@ double _source(List<_Line> lines, double target, double along) {
   return a.at(along) * (1 - part) + b.at(along) * part;
 }
 
-img.Image _remap(img.Image image, _Gray small, List<_Line> across, List<_Line> down) {
+({img.Image image, PageMap map}) _remap(img.Image image, _Gray small, List<_Line> across, List<_Line> down) {
   const step = 16;
   final columns = small.width ~/ step + 2, rows = small.height ~/ step + 2;
   final sourceX = Float64List(columns * rows), sourceY = Float64List(columns * rows);
@@ -387,7 +423,9 @@ img.Image _remap(img.Image image, _Gray small, List<_Line> across, List<_Line> d
     }
     pixel.setRgb(r.clamp(0, 255), g.clamp(0, 255), b.clamp(0, 255));
   }
-  return result;
+  return (image: result, map: PageMap._(columns, rows, step / small.width, step / small.height,
+      Float64List.fromList([for (final x in sourceX) x / small.width]),
+      Float64List.fromList([for (final y in sourceY) y / small.height])));
 }
 
 /// 그늘진 자리도 종이가 같은 흰색이 되게 자리마다 밝기를 올린다.

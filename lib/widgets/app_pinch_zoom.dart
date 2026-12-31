@@ -27,6 +27,9 @@ class _AppPinchZoomState extends State<AppPinchZoom> {
         transformationController: _transform,
         minScale: 1,
         maxScale: 4,
+        // 마우스 바퀴는 목록을 넘기는 데 쓴다. 목록 끝에서 바퀴를 더 굴렸을 때 화면
+        // 전체가 커지지 않게 한다. 두 손가락 확대는 그대로다.
+        scaleFactor: double.maxFinite,
         clipBehavior: Clip.hardEdge,
         child: widget.child,
       ),

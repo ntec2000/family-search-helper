@@ -62,4 +62,42 @@ void main() {
     }
     expect(genealogyOcrNameStrip(bytes(image)), isNull);
   });
+
+  // 띠는 글자 하나에 80칸씩, 양끝 여백이 24칸이다.
+  int glyphs(img.Image image) =>
+      (img.decodeImage(genealogyOcrNameStrip(bytes(image))!)!.width - 24) ~/ 80;
+
+  test('벌려 적은 이름의 끝 글자는 남기고 멀리 놓인 두 줄 글은 뺀다', () {
+    final spaced = blank(height: 400);
+    ink(spaced, 30, 20, 79, 69); // 女
+    ink(spaced, 30, 80, 79, 129); // 李
+    ink(spaced, 30, 180, 79, 229); // 集
+    expect(glyphs(spaced), 3);
+    final noted = blank(height: 400);
+    ink(noted, 30, 20, 79, 69);
+    ink(noted, 30, 80, 79, 129);
+    ink(noted, 30, 180, 48, 229); // 나란한 작은 글 두 줄
+    ink(noted, 60, 180, 79, 229);
+    expect(glyphs(noted), 2);
+  });
+
+  test('아래에 높은 두 줄 주석이 있어도 吉처럼 나뉜 글자를 묶는다', () {
+    final image = blank(height: 460);
+    ink(image, 30, 20, 79, 69);
+    ink(image, 30, 80, 79, 129);
+    ink(image, 30, 140, 79, 166); // 士
+    ink(image, 34, 173, 75, 192); // 口
+    ink(image, 30, 240, 48, 313); // 두 줄 주석
+    ink(image, 60, 240, 79, 313);
+    expect(glyphs(image), 3);
+  });
+
+  test('위아래로 놓인 작은 두 글자는 한 글자로 묶지 않는다', () {
+    final image = blank(height: 460);
+    ink(image, 30, 20, 79, 69);
+    ink(image, 30, 80, 79, 129);
+    ink(image, 40, 140, 76, 164);
+    ink(image, 40, 174, 76, 198);
+    expect(glyphs(image), 2);
+  });
 }

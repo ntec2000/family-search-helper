@@ -1,5 +1,7 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb, compute;
+import '../models/source_evidence.dart';
 import 'hanja_recognizer.dart';
 import 'mixed_column.dart';
 import 'image_store.dart';
@@ -101,13 +103,18 @@ class OcrService {
     final rawColumns = <String>[];
     final generationLabels = <String?>[];
     final headingAlternatives = <String>[];
+    final evidence = <SourceEvidence?>[];
     // Retry views are small images; each retry reads up to four of them.
     var nameRetriesLeft = 24;
     await readRowsInOrder(regions.length, (i) async {
       final row = regions[i];
       onProgress?.call('세대 구획 ${i + 1}/${regions.length} 한자 인식 중...');
-      final columns = await compute(genealogyOcrColumns, row.body);
+      final cuts = await compute(genealogyOcrColumnCuts, row.body);
+      final columns = cuts.images;
       var entries = <String>[];
+      var sources = <SourceEvidence>[];
+      // 표제 열마다 모델이 낸 글자와 밀린 후보. 이름만 늘어놓은 보기가 앞에 온다.
+      final columnReadings = <int, List<List<List<String>>>>{};
       if (columns.isNotEmpty) {
         final layouts = await compute(genealogyOcrColumnLayouts, columns);
         final settledHeadings = <int>{};
@@ -120,6 +127,7 @@ class OcrService {
             final glyph = await compute(genealogyOcrSingleGlyph, columns[j]);
             if (glyph != null) reading = await recognizer!.read(glyph, vertical: false);
           }
+          if (reading != null) (columnReadings[j] ??= []).add(reading.choices);
           // 바로 오른쪽 열이 이 열의 음을 작게 단 줄이면 자신 없는 글자를 음과 견준다.
           final printed = smallReadings[j - 1];
           if (reading != null && printed != null) {
@@ -148,7 +156,13 @@ class OcrService {
           if (reading != null) {
             final heading = layouts[j].heading
                 ? await readHeading(columns[j],
-                    (view) => recognizer!.read(view, vertical: false)) : null;
+                    (view) async {
+                      final strip = await recognizer!.read(view, vertical: false);
+                      if (strip != null) {
+                        (columnReadings[j] ??= []).insert(0, strip.choices);
+                      }
+                      return strip;
+                    }) : null;
             var text = columnFromReading(reading, heading);
             if (text != null) {
               if (heading == null && layouts[j].heading) {
@@ -207,9 +221,16 @@ class OcrService {
               // A retry failure does not discard the first pass.
             }
           }
-          entries = assembleOcrEntries(columnTexts,
+          final assembled = assembleOcrEntryColumns(columnTexts,
               headings: layouts.map((layout) => layout.heading).toList(),
               startsLow: layouts.map((layout) => layout.startsLow).toList());
+          entries = [for (final entry in assembled) entry.text];
+          sources = [for (final entry in assembled) SourceEvidence(
+            area: row.area.columns(
+                entry.columns.map((j) => cuts.spans[j].$1).reduce(math.min),
+                entry.columns.map((j) => cuts.spans[j].$2).reduce(math.max)),
+            readings: [for (final j in entry.columns) ...?columnReadings[j]],
+          )];
         }
       }
       if (JokboParser.parseRegions(entries).isEmpty) {
@@ -218,6 +239,7 @@ class OcrService {
         // Keep readable column evidence when neither path finds a person.
         if (entries.isEmpty || JokboParser.parseRegions([wholeRow]).isNotEmpty) {
           entries = [wholeRow];
+          sources = [SourceEvidence(area: row.area.columns(0, 1))];
         } else if (wholeRow.trim().isNotEmpty) {
           rawColumns.add(wholeRow);
         }
@@ -226,9 +248,13 @@ class OcrService {
       final margin = row.generationMargin;
       if (margin != null && hasReadableText(entries)) {
         try {
-          final marginText = (await recognize(
-              await storeImageBytes(margin, extension: 'png'),
-              singleColumn: true)).text.trim();
+          // 세대 표시(二十四世)로 분명히 읽힌 때만 새 엔진의 판독을 쓴다.
+          final reading = await recognizer?.read(margin, vertical: true);
+          final marginText = reading != null && reading.reliable &&
+                  JokboParser.readGenerationLabel(reading.text) != null
+              ? reading.text
+              : (await recognize(await storeImageBytes(margin, extension: 'png'),
+                  singleColumn: true)).text.trim();
           if (marginText.isNotEmpty) {
             rawColumns.add('[구획 ${i + 1} 세대 여백] $marginText');
             label = marginText;
@@ -238,11 +264,12 @@ class OcrService {
         }
       }
       texts.addAll(entries);
+      evidence.addAll(sources);
       generationLabels.addAll(List<String?>.filled(entries.length, label));
     });
     return useSegmentedOrWhole(wholePage, texts, rawColumns,
         generationLabels: generationLabels,
-        headingAlternatives: headingAlternatives);
+        headingAlternatives: headingAlternatives, evidence: evidence);
   }
 
   /// A failed generation row must not discard completed rows or skip later rows.
@@ -783,7 +810,8 @@ class OcrService {
 
   static OcrResult useSegmentedOrWhole(OcrResult? wholePage,
       List<String> regions, List<String> rawColumns, {List<String?>? generationLabels,
-      List<String> headingAlternatives = const []}) {
+      List<String> headingAlternatives = const [],
+      List<SourceEvidence?>? evidence}) {
     if (!hasReadableText(regions)) {
       if (wholePage != null) {
         if (headingAlternatives.isEmpty) return wholePage;
@@ -807,7 +835,7 @@ class OcrService {
           if (wholePage != null) ...[wholePage.text, ...wholePage.wholePageAlternatives],
           ...headingAlternatives,
         ],
-        regionTexts: regions, generationLabels: generationLabels);
+        regionTexts: regions, generationLabels: generationLabels, evidence: evidence);
   }
 
   /// 공백이나 검출 블록 수가 늘어도 한자가 적은 후보를 우선하지 않는다.
@@ -841,7 +869,10 @@ class OcrResult {
   final List<String> wholePageAlternatives;
   final List<String> regionTexts;
   final List<String?>? generationLabels;
+
+  /// [regionTexts]와 차례가 같은 원본 위치와 후보 글자.
+  final List<SourceEvidence?>? evidence;
   OcrResult({required this.text, required this.rawBlocks,
-      this.alternatives = const [], this.wholePageAlternatives = const [], this.regionTexts = const [], this.generationLabels});
+      this.alternatives = const [], this.wholePageAlternatives = const [], this.regionTexts = const [], this.generationLabels, this.evidence});
 }
 

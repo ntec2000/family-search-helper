@@ -84,10 +84,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('인물 아님 · 후보 제외').first);
     await tester.pumpAndSettle();
-    expect(find.text('인식 결과 (1명)'), findsOneWidget);
+    expect(find.text('결과 1명'), findsOneWidget);
     await tester.tap(find.byTooltip('제외 복원'));
     await tester.pumpAndSettle();
-    expect(find.text('인식 결과 (2명)'), findsOneWidget);
+    expect(find.text('결과 2명'), findsOneWidget);
     expect(find.textContaining('복원 실패'), findsOneWidget);
     expect(find.textContaining('순환 가족관계'), findsOneWidget);
     expect(first.fatherId, 'second');
@@ -105,15 +105,15 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ResultScreen(
         rawText: '子昃 子格', persons: [father, child], imagePath: 'missing-test-image')));
     await tester.pumpAndSettle();
-    expect(find.text('인식 결과 (2명)'), findsOneWidget);
+    expect(find.text('결과 2명'), findsOneWidget);
     await tester.tap(find.byTooltip('인물 아님 · 후보 제외').first);
     await tester.pumpAndSettle();
-    expect(find.text('인식 결과 (1명)'), findsOneWidget);
+    expect(find.text('결과 1명'), findsOneWidget);
     expect(father.childrenIds, ['c']);
     expect(child.fatherId, 'p');
     await tester.tap(find.byTooltip('제외 복원'));
     await tester.pumpAndSettle();
-    expect(find.text('인식 결과 (2명)'), findsOneWidget);
+    expect(find.text('결과 2명'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('인물로 분류하지 못한 구획을 원문 검토 목록으로 표시한다', (tester) async {
@@ -199,7 +199,7 @@ void main() {
     expect(reason.controller!.text, contains('원본 대조 필요'));
     await tester.tap(find.text('취소').last);
     await tester.pumpAndSettle();
-    expect(find.text('인식 결과 (0명)'), findsOneWidget);
+    expect(find.text('결과 0명'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -246,7 +246,7 @@ void main() {
     expect(birth.controller!.text, isEmpty);
     await tester.tap(find.text('취소').last);
     await tester.pumpAndSettle();
-    expect(find.text('인식 결과 (0명)'), findsOneWidget);
+    expect(find.text('결과 0명'), findsOneWidget);
   });
 
   testWidgets('간지 없는 인물도 같은 기준의 세대 차이로 역산하고 근거를 검토한다', (tester) async {
