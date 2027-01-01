@@ -379,14 +379,19 @@ class OcrService {
     final names = marked == null ? genealogyOcrNameStrip(column) : null;
     final view = marked?.image ?? names;
     if (view == null) return null;
-    final reading = await read(view);
-    if (reading == null) return null;
+    final first = await read(view);
+    if (first == null) return null;
+    // 큰 글자 수를 아는데 한 글자만 읽지 못했으면 그 자리를 □로 남긴다.
+    final cells = marked != null ? marked.markers + marked.names : tail?.glyphs;
+    final reading = cells == null ? first : first.withMissingCell(cells);
     final glyphs = reading.glyphs;
+    // 형식을 확인하는 동안만 □ 자리에 한자 한 글자를 넣어 둔다.
+    final whole = reading.text.replaceAll('□', '某');
     final markers = marked?.markers ?? 1;
     final text = marked != null
-        ? structuredHeadingCandidate(reading.text, marked.markers, marked.names)
+        ? structuredHeadingCandidate(whole, marked.markers, marked.names)
         : tail != null && glyphs.length != tail.glyphs
-            ? null : reviewHeadingCandidate(reading.text);
+            ? null : reviewHeadingCandidate(whole);
     // 표시는 子·女·婿 한 글자이거나 系子 두 글자다.
     final lead = text == null ? 0 : _adoptedHeading.hasMatch(text) ? 2 : 1;
     if (text == null || text.length != glyphs.length - markers + lead ||
@@ -399,8 +404,8 @@ class OcrService {
     return (
       text: text.substring(0, lead) + [for (final glyph in name)
           glyph.score < .8 ? '□' : glyph.text].join(),
-      guess: text,
-      doubtful: [for (final glyph in name) if (glyph.score < .9) glyph.text],
+      guess: text.substring(0, lead) + name.map((glyph) => glyph.text).join(),
+      doubtful: [for (final glyph in name) if (glyph.score < .9 && glyph.text != '□') glyph.text],
     );
   }
 

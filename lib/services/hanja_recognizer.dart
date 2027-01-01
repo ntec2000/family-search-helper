@@ -24,7 +24,23 @@ class HanjaReading {
 
   /// 글자마다 1순위에서 밀린 후보. [glyphs]와 차례가 같거나 비어 있다.
   final List<List<String>> others;
-  const HanjaReading(this.glyphs, [this.others = const []]);
+  /// 글자마다 줄 안에서 처음 나온 자리(0~1). [glyphs]와 차례가 같거나 비어 있다.
+  final List<double> places;
+  const HanjaReading(this.glyphs, [this.others = const [], this.places = const []]);
+
+  /// 글자를 같은 간격으로 [cells]칸 늘어놓은 보기에서 한 칸만 읽지 못했으면 그 자리에
+  /// □를 넣는다. 어느 칸이 비었는지 분명하지 않으면 그대로 돌려준다.
+  HanjaReading withMissingCell(int cells) {
+    if (glyphs.length != cells - 1 || places.length != glyphs.length) return this;
+    // 보기의 폭은 칸마다 80, 양끝 여백 12씩이다.
+    final taken = [for (final place in places)
+      ((place * (cells * 80 + 24) - 12) / 80).floor().clamp(0, cells - 1)];
+    if (taken.toSet().length != taken.length) return this;
+    final empty = [for (var i = 0; i < cells; i++) if (!taken.contains(i)) i].single;
+    return HanjaReading([...glyphs]..insert(empty, (text: '□', score: 0)),
+        others.length == glyphs.length ? ([...others]..insert(empty, const [])) : others,
+        [...places]..insert(empty, (empty * 80 + 52) / (cells * 80 + 24)));
+  }
 
   /// 한자 옆에 인쇄된 한글 음 [sounds]로 자신 없는 글자를 가려낸다.
   ///
@@ -52,7 +68,7 @@ class HanjaReading {
             // 사람이 다시 볼 글자로 남긴다.
             score: .75)
         else glyphs[at],
-    ], others);
+    ], others, places);
   }
 
   /// 글자마다 [고른 글자, 밀린 후보…].
@@ -131,7 +147,7 @@ class HanjaRecognizer {
   /// 세로 열은 왼쪽으로 눕혀 위→아래가 왼쪽→오른쪽이 되게 읽는다.
   Future<HanjaReading?> read(Uint8List image, {required bool vertical}) =>
       _run(image, vertical, (output) =>
-          decode(output.scores, output.indices, _characters));
+          decode(output.scores, output.indices, _characters, used: output.used));
 
   /// 가로 한 줄에서 위치마다 나온 후보 글자를 모두 돌려준다.
   Future<List<GlyphCandidate>?> candidates(Uint8List image) =>
@@ -228,8 +244,10 @@ class HanjaRecognizer {
   ///
   /// CTC 해독: 0번은 빈칸, 마지막 번호는 띄어쓰기이며 연속한 같은 번호는 한 글자다.
   static HanjaReading decode(
-      List<double> scores, List<double> indices, List<String> characters) {
+      List<double> scores, List<double> indices, List<String> characters,
+      {double used = 1}) {
     const top = 3;
+    final places = <double>[];
     final glyphs = <HanjaGlyph>[];
     final others = <List<String>>[];
     var previous = 0;
@@ -255,6 +273,7 @@ class HanjaRecognizer {
           score = math.min(1, score + scores[other]);
         }
         glyphs.add((text: text, score: score));
+        places.add((at / top + .5) / (indices.length ~/ top) / used);
         others.add([
           for (var other = at + 1; other < at + top; other++)
             if (indices[other] > 0 && indices[other] <= characters.length &&
@@ -263,7 +282,7 @@ class HanjaRecognizer {
       }
       previous = index;
     }
-    return HanjaReading(glyphs, others);
+    return HanjaReading(glyphs, others, places);
   }
 
   /// 칸별로 두 모델을 견주려면 1순위에서 밀린 글자와 위치도 필요하다.

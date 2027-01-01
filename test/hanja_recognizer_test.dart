@@ -101,6 +101,23 @@ void main() {
           heading(3), (_) async => reading('子明遠', {1: .5, 2: .5})), isNull);
     });
 
+    test('한 글자만 읽지 못했으면 자리를 보고 □를 넣는다', () async {
+      HanjaReading at(String text, List<double> places) =>
+          HanjaReading(reading(text).glyphs, const [], places);
+      // 세 칸짜리 보기의 폭은 264이고 칸 가운데는 52, 132, 212다.
+      final last = await OcrService.readHeading(
+          heading(3), (_) async => at('子明', [40 / 264, 120 / 264]));
+      expect((last!.text, last.guess), ('子明□', '子明□'));
+      final middle = await OcrService.readHeading(
+          heading(3), (_) async => at('子遠', [40 / 264, 200 / 264]));
+      expect(middle!.text, '子□遠');
+      // 표지를 읽지 못했거나 두 글자가 한 칸에 몰렸으면 짐작하지 않는다.
+      expect(await OcrService.readHeading(
+          heading(3), (_) async => at('明遠', [120 / 264, 200 / 264])), isNull);
+      expect(await OcrService.readHeading(
+          heading(3), (_) async => at('子明', [30 / 264, 60 / 264])), isNull);
+    });
+
     test('이름 옆 독음은 버리고, 기록이 이어진 불확실한 열은 넘긴다', () {
       const name = (text: '子明遠', guess: '子明遠', doubtful: <String>[]);
       expect(OcrService.columnFromReading(

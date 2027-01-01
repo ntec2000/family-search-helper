@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
@@ -380,6 +381,7 @@ List<Uint8List> genealogyOcrColumns(Uint8List bytes) => genealogyOcrColumnCuts(b
   _joinHeadingFragments(image, spans);
   _joinSplitGlyphColumns(image, spans);
   _splitSmallReadings(image, spans);
+  _joinCrossedGaps(image, spans);
   if (spans.length < 2 || spans.length > 80) return (images: [], spans: []);
   final columns = <Uint8List>[];
   final places = <(double, double)>[];
@@ -402,6 +404,78 @@ List<Uint8List> genealogyOcrColumns(Uint8List bytes) => genealogyOcrColumnCuts(b
   return (images: columns, spans: places);
 }
 
+
+/// 글자가 몇 자뿐인 열은 획이 드문 자리에서 둘셋으로 갈라진다(子의 가로획만 지나는 곳).
+///
+/// 획이 틈을 끊김 없이 건너고, 건너는 글자가 열 폭만큼 크며, 합친 폭이 그 칸의 다른
+/// 열과 비슷할 때만 다시 묶는다. 나란한 작은 글 두 줄은 글자가 폭의 절반이라 묶이지 않는다.
+void _joinCrossedGaps(img.Image image, List<(int, int)> spans) {
+  if (spans.length < 3) return;
+  bool ink(int x, int y) => img.getLuminance(image.getPixel(x, y)) < 180;
+  final widest = spans.fold<int>(0, (value, span) =>
+      math.max(value, span.$2 - span.$1 + 1));
+  final top = (image.height * .03).ceil(), bottom = (image.height * .97).floor();
+  // 가는 획은 작은 사진에서 옅어지므로 이어짐은 조금 밝은 잉크까지 본다.
+  bool faint(int x, int y) => img.getLuminance(image.getPixel(x, y)) < 210;
+  // 왼쪽 열 끝에서 오른쪽 열 처음까지 이어진 획이 닿는 높이들.
+  List<int> crossing((int, int) left, (int, int) right) {
+    if (right.$1 - left.$2 > widest * .3) return const [];
+    var reached = [for (var y = top; y < bottom; y++) if (faint(left.$2, y)) y];
+    for (var x = left.$2 + 1; x <= right.$1 && reached.isNotEmpty; x++) {
+      reached = {for (final y in reached)
+        for (final next in [y - 1, y, y + 1])
+          if (next >= top && next < bottom && faint(x, next)) next}.toList();
+    }
+    return reached;
+  }
+  // 합친 열에서 폭만큼 큰 글자가 차지하는 높이 범위들.
+  List<(int, int)> largeGlyphs(int left, int right) {
+    final width = right - left + 1;
+    final found = <(int, int)>[];
+    int? start;
+    for (var y = top; y <= bottom; y++) {
+      var count = 0;
+      for (var x = left; y < bottom && x <= right && count < 2; x++) {
+        if (ink(x, y)) count++;
+      }
+      if (count >= 2) {
+        start ??= y;
+      } else if (start != null) {
+        if (y - start >= width * .75 && y - start <= width * 1.25) found.add((start, y - 1));
+        start = null;
+      }
+    }
+    return found;
+  }
+  // 한자마다 옆에 음을 단 칸에서는 음과 한자가 닿기도 하므로 묶지 않는다.
+  final bands = [for (final span in spans) _bands(image, span.$1, span.$2)];
+  var readings = 0;
+  for (var i = 0; i + 1 < spans.length; i++) {
+    if (bands[i].length > 5 && bands[i + 1].length > 3 &&
+        _besideGlyphs(bands[i], bands[i + 1])) {
+      readings++;
+    }
+  }
+  if (readings >= 3) return;
+  for (var i = 0; i + 1 < spans.length; i++) {
+    for (var j = math.min(i + 3, spans.length - 1); j > i; j--) {
+      final left = spans[i].$1, right = spans[j].$2;
+      final width = right - left + 1;
+      if (width > widest * 1.15 || width < widest * .7) continue;
+      final crossed = [for (var k = i; k < j; k++) crossing(spans[k], spans[k + 1])];
+      if (crossed.any((heights) => heights.isEmpty)) continue;
+      // 한자 옆에 한글 음을 단 열도 한두 군데는 획이 닿는다. 큰 글자의 절반은 건너야 한다.
+      final glyphs = largeGlyphs(left, right);
+      if (glyphs.isEmpty || !crossed.every((heights) => glyphs.where((glyph) =>
+          heights.any((y) => y >= glyph.$1 && y <= glyph.$2)).length * 2 >= glyphs.length)) {
+        continue;
+      }
+      spans[i] = (left, right);
+      spans.removeRange(i + 1, j + 1);
+      break;
+    }
+  }
+}
 
 /// One heading column can split in two at the gap inside glyphs such as
 /// 炳 (火|丙) or 烈 (歹|刂). Join two adjacent spans only when both are narrow

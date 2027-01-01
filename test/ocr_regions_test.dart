@@ -29,6 +29,35 @@ void main() {
     expect(rows.last.generationMargin, isNull);
   });
 
+  test('가로획만 이어진 자리에서 갈라진 이름 열을 다시 묶고 나란한 작은 글은 두 줄로 둔다', () {
+    final image = img.Image(width: 1800, height: 1300);
+    final black = img.ColorRgb8(0, 0, 0);
+    img.fill(image, color: img.ColorRgb8(255, 255, 255));
+    void box(int x, int y, int w, int h) =>
+        img.fillRect(image, x1: x, y1: y, x2: x + w - 1, y2: y + h - 1, color: black);
+    // 온전한 열 둘
+    for (final x in [300, 700]) {
+      for (final y in [60, 560, 860]) {
+        box(x, y, 220, 220);
+      }
+    }
+    // 가운데가 가는 획으로만 이어진 글자 둘짜리 열
+    for (final y in [60, 560]) {
+      box(1100, y, 90, 220);
+      box(1230, y, 90, 220);
+      box(1190, y + 100, 40, 12);
+    }
+    // 획이 닿지 않는 작은 글 두 줄
+    for (var y = 60; y < 1100; y += 130) {
+      box(1480, y, 90, 90);
+      box(1610, y, 90, 90);
+    }
+    final spans = genealogyOcrColumnCuts(Uint8List.fromList(img.encodePng(image))).spans;
+    // 오른쪽부터: 작은 글 둘, 묶인 열 하나, 온전한 열 둘
+    expect(spans, hasLength(5));
+    expect((spans[2].$2 - spans[2].$1) * 1800, greaterThan(215));
+  });
+
   test('띄엄띄엄 찍힌 세대 표시는 붙이고 책 바깥의 검은 바닥은 뺀다', () {
     final image = img.Image(width: 400, height: 600);
     final black = img.ColorRgb8(0, 0, 0);
