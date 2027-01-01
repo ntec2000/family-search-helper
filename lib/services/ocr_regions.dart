@@ -1035,7 +1035,69 @@ Uint8List _stackStrip(List<img.Image> glyphs) {
 /// 이름이 차지하는 글자 수. 그런 글이 없으면 null이다.
 int? genealogyOcrNoteStart(Uint8List bytes) {
   final image = img.decodeImage(bytes);
-  if (image == null || image.width <= 48 || image.height <= 48) return null;
+  final note = image == null ? null : _noteBelowName(image);
+  return note == null || note.split == null ? null : note.glyphs;
+}
+
+/// 이름 아래에 작게 적은 글을 이름과 떼어 따로 읽을 수 있게 나눈 보기.
+/// [head]는 표시와 이름, [notes]는 오른쪽 줄부터 늘어놓은 작은 글이다. 系子처럼 표시를
+/// 나란히 적었으면 [marker]에 오른쪽 글자부터 따로 담고 [head]에는 이름만 남긴다.
+typedef GenealogyNoteViews = ({
+  Uint8List head, int glyphs, List<Uint8List> marker, List<Uint8List> notes,
+});
+
+GenealogyNoteViews? genealogyOcrNoteViews(Uint8List bytes) {
+  final image = img.decodeImage(bytes);
+  final note = image == null ? null : _noteBelowName(image, single: true);
+  if (image == null || note == null) return null;
+  // 먹이 있는 곳만 남기고 둘레에 흰 여백을 둔다.
+  Uint8List? crop(int left, int top, int right, int bottom) {
+    var l = right, r = left - 1, t = bottom, b = top - 1;
+    for (var y = top; y <= bottom; y++) {
+      for (var x = left; x <= right; x++) {
+        if (img.getLuminance(image.getPixel(x, y)) >= 180) continue;
+        if (x < l) l = x;
+        if (x > r) r = x;
+        if (y < t) t = y;
+        if (y > b) b = y;
+      }
+    }
+    if (r - l < 3 || b - t < 3) return null;
+    final view = img.Image(width: r - l + 25, height: b - t + 25);
+    img.fill(view, color: img.ColorRgb8(255, 255, 255));
+    img.compositeImage(view,
+        img.copyCrop(image, x: l, y: t, width: r - l + 1, height: b - t + 1),
+        dstX: 12, dstY: 12);
+    return Uint8List.fromList(img.encodePng(view));
+  }
+
+  final right = image.width - 15;
+  final pair = note.pair;
+  final head = crop(14, pair == null ? note.top : note.nameTop, right, note.nameBottom);
+  final marker = pair == null ? <Uint8List?>[] : [
+    crop(pair, note.top, right, note.markerBottom),
+    crop(14, note.top, pair, note.markerBottom),
+  ];
+  final split = note.split;
+  final notes = split == null ? [crop(14, note.noteTop, right, note.noteBottom)] : [
+    crop(split, note.noteTop, right, note.noteBottom),
+    crop(14, note.noteTop, split, note.noteBottom),
+  ];
+  if (head == null || marker.contains(null) || notes.contains(null)) return null;
+  return (
+    head: head,
+    glyphs: note.glyphs - marker.length,
+    marker: marker.cast<Uint8List>(),
+    notes: notes.cast<Uint8List>(),
+  );
+}
+
+/// 이름 아래 작은 글의 자리. [single]이면 한 줄로만 적은 좁은 글도 찾으며 그때
+/// split은 null이다.
+({int glyphs, int top, int markerBottom, int nameTop, int nameBottom,
+    int noteTop, int noteBottom, int? split, int? pair})? _noteBelowName(
+    img.Image image, {bool single = false}) {
+  if (image.width <= 48 || image.height <= 48) return null;
   final width = image.width - 24;
   bool dark(int x, int y) => img.getLuminance(image.getPixel(x, y)) < 180;
   // 위아래로 이어진 먹 덩어리.
@@ -1059,14 +1121,19 @@ int? genealogyOcrNoteStart(Uint8List bytes) {
   if (runs.length < 3) return null;
   int height(({int top, int bottom}) run) => run.bottom - run.top + 1;
   final largest = runs.map(height).reduce((a, b) => a > b ? a : b);
-  // 한가운데가 세로로 비어 있고 양쪽에 모두 글자가 있는지 본다.
-  bool twoAcross(int from, int to) {
+  List<int> inkAcross(int from, int to) {
     final columns = List<int>.filled(image.width, 0);
     for (var x = 14; x < image.width - 14; x++) {
       for (var y = from; y <= to; y++) {
         if (dark(x, y)) columns[x]++;
       }
     }
+    return columns;
+  }
+
+  // 한가운데가 세로로 비어 있고 양쪽에 모두 글자가 있으면 그 빈 곳의 가로 자리.
+  int? twoAcross(int from, int to) {
+    final columns = inkAcross(from, to);
     final most = (to - from + 1) * .02;
     for (var x = 12 + (width * .35).round(); x < 12 + width * .65; x++) {
       if (columns[x] > most || columns[x + 1] > most) continue;
@@ -1074,10 +1141,14 @@ int? genealogyOcrNoteStart(Uint8List bytes) {
           columns.sublist(a, b).where((count) => count > most).length;
       if (inked(14, x) >= width * .22 &&
           inked(x + 2, image.width - 14) >= width * .22) {
-        return true;
+        var end = x + 1;
+        while (end + 1 < image.width - 14 && columns[end + 1] <= most) {
+          end++;
+        }
+        return (x + end) ~/ 2;
       }
     }
-    return false;
+    return null;
   }
   var at = runs.length;
   while (at > 0 && height(runs[at - 1]) < largest * .65) {
@@ -1085,16 +1156,30 @@ int? genealogyOcrNoteStart(Uint8List bytes) {
   }
   // 표시와 이름이 앞에 있고, 뒤의 작은 글이 두 글자 높이는 되어야 한다.
   if (at < 2 || at > 5 || at == runs.length ||
-      runs.last.bottom - runs[at].top < largest * .8 ||
-      !twoAcross(runs[at].top, runs.last.bottom)) {
+      runs.last.bottom - runs[at].top < largest * .8) {
     return null;
+  }
+  final split = twoAcross(runs[at].top, runs.last.bottom);
+  if (split == null) {
+    if (!single) return null;
+    final inked = inkAcross(runs[at].top, runs.last.bottom);
+    final first = inked.indexWhere((count) => count > 0);
+    final last = inked.lastIndexWhere((count) => count > 0);
+    if (last - first + 1 > width * .62) return null;
   }
   for (final run in runs.sublist(1, at)) {
     if (height(run) < largest * .65) return null;
   }
   // 系子는 두 글자를 나란히 적는다.
-  return at + (height(runs.first) < largest * .65 &&
-      twoAcross(runs.first.top, runs.first.bottom) ? 1 : 0);
+  final pair = height(runs.first) < largest * .65
+      ? twoAcross(runs.first.top, runs.first.bottom) : null;
+  return (
+    glyphs: at + (pair == null ? 0 : 1),
+    top: runs.first.top, markerBottom: runs.first.bottom,
+    nameTop: runs[1].top, nameBottom: runs[at - 1].bottom,
+    noteTop: runs[at].top, noteBottom: runs.last.bottom,
+    split: split, pair: pair,
+  );
 }
 
 /// 표제 열 맨 위의 표시와 이름이 차지하는 글자 수. 알 수 없으면 null이다.

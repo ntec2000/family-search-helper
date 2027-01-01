@@ -129,6 +129,52 @@ void main() {
       expect(genealogyOcrNoteStart(png(column(twoAcross: false))), isNull);
     });
 
+    test('이름과 두 줄 작은 글을 오른쪽 줄부터 따로 나눈다', () {
+      final views = genealogyOcrNoteViews(png(column(names: 2)))!;
+      expect((views.glyphs, views.marker.length, views.notes.length), (3, 0, 2));
+      final adopted = genealogyOcrNoteViews(png(column(adopted: true)))!;
+      // 系子처럼 나란히 적은 표시는 이름과 나눈다.
+      expect((adopted.glyphs, adopted.marker.length, adopted.notes.length), (1, 2, 2));
+      // 한 줄로만 적은 좁은 글도 이름과 나눈다.
+      expect(genealogyOcrNoteViews(png(column(twoAcross: false)))!.notes, hasLength(1));
+    });
+
+    group('따로 읽은 이름과 작은 글', () {
+      Future<({String text, String heading, String guess, List<String> doubtful,
+          List<List<String>> choices})?> read(List<HanjaReading?> readings,
+          {bool adopted = false, int names = 2}) {
+        var at = 0;
+        return OcrService.readNamedColumn(
+            genealogyOcrNoteViews(png(column(names: names, adopted: adopted)))!,
+            (_, _) async => readings[at++]);
+      }
+      HanjaReading line(String text, [Map<int, double> low = const {}]) => HanjaReading([
+        for (var i = 0; i < text.length; i++) (text: text[i], score: low[i] ?? .99),
+      ]);
+
+      test('이름 뒤에 작은 글을 띄어 잇는다', () async {
+        final result = await read([line('子遠明'), line('見上'), line('十三')]);
+        expect((result!.text, result.heading), ('子遠明 見上十三', '子遠明'));
+      });
+
+      test('양자 표시를 오른쪽 글자부터 읽는다', () async {
+        final result = await read([line('系'), line('子'), line('遠'),
+          line('生父'), line('明之')], adopted: true, names: 1);
+        expect(result!.text, '系子遠 生父明之');
+      });
+
+      test('못 읽은 이름과 줄은 □로 남기고 짐작은 후보로만 둔다', () async {
+        final result = await read([line('子遠明', {2: .5}), line('見上'), line('')]);
+        expect((result!.text, result.guess), ('子遠□ 見上□', '子遠明'));
+      });
+
+      test('표시가 불확실하거나 작은 글이 한자로 읽히지 않으면 쓰지 않는다', () async {
+        expect(await read([line('子遠明', {0: .5}), line('見上'), line('十三')]), isNull);
+        expect(await read([line('子遠'), line('見上'), line('十三')]), isNull);
+        expect(await read([line('子遠明'), line('見上', {0: .3, 1: .3}), line('')]), isNull);
+      });
+    });
+
     test('이름과 작은 글을 띄우되 글자를 버리지 않는다', () {
       expect(OcrService.splitHeadingNote('子遠明見上', 3), '子遠明 見上');
       expect(OcrService.splitHeadingNote('子遠明', 3), '子遠明');
@@ -159,6 +205,14 @@ void main() {
       for (final order in [['鎭', '鎮'], ['鎮', '鎭']]) {
         final result = HanjaRecognizer.decode([.7, .25, .01], [1, 2, 3], [...order, '瞋']);
         expect(result.text, '鎭');
+        expect(result.lowest, closeTo(.95, .001));
+      }
+    });
+
+    test('둘 다 쓰이는 자형은 확률만 합치고 읽은 대로 둔다', () {
+      for (final order in [['彦', '彥'], ['彥', '彦']]) {
+        final result = HanjaRecognizer.decode([.7, .25, .01], [1, 2, 3], [...order, '瞋']);
+        expect(result.text, order.first);
         expect(result.lowest, closeTo(.95, .001));
       }
     });

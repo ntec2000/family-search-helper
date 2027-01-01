@@ -99,6 +99,7 @@ class HanjaRecognizer {
   HanjaRecognizer._(this._session, this._characters);
 
   static Future<HanjaRecognizer?>? _shared;
+  static Future<HanjaRecognizer?>? _plain;
   static Future<HanjaRecognizer?>? _korean;
 
   /// 이 기기에서 새 엔진을 쓰지 못한 까닭. 문제가 없으면 null이다. 옛 엔진으로만
@@ -113,12 +114,22 @@ class HanjaRecognizer {
   final OrtSession _session;
   final List<String> _characters;
 
+  /// 족보 활자를 흉내 낸 그림으로 더 가르친 모델(tools/hanja_training).
   /// 모델을 쓸 수 없는 기기·브라우저에서는 null이며 기존 엔진만 쓴다.
   /// 잠깐의 메모리 부족으로 실패했을 수 있으므로 다음 쪽에서 다시 연다.
   static Future<HanjaRecognizer?> load() async {
     final loaded = await (_shared ??=
-        _load('assets/ocr/ppocrv6_small_top3_f32.onnx', 'assets/ocr/ppocrv6_characters.txt'));
+        _load('assets/ocr/ppocrv6_small_jokbo_top3_f32.onnx', 'assets/ocr/ppocrv6_characters.txt'));
     if (loaded == null) _shared = null;
+    return loaded;
+  }
+
+  /// 더 가르치기 전의 모델. 더 가르친 모델은 한글 사이에 낀 한자를 놓치므로
+  /// [MixedColumn]의 글자 칸은 이 모델로 읽는다. 그런 열을 만났을 때만 연다.
+  static Future<HanjaRecognizer?> loadPlain() async {
+    final loaded = await (_plain ??=
+        _load('assets/ocr/ppocrv6_small_top3_f32.onnx', 'assets/ocr/ppocrv6_characters.txt'));
+    if (loaded == null) _plain = null;
     return loaded;
   }
 
@@ -267,7 +278,8 @@ class HanjaRecognizer {
           final form = characters[candidate - 1];
           if (printedHanjaForms[text] == form) {
             text = form;
-          } else if (printedHanjaForms[form] != text) {
+          } else if (printedHanjaForms[form] != text &&
+              twinHanjaForms[text] != form && twinHanjaForms[form] != text) {
             continue;
           }
           score = math.min(1, score + scores[other]);

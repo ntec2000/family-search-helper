@@ -3,6 +3,12 @@ PaddleOCR PP-OCRv6 recognition (small), Apache-2.0, https://github.com/PaddlePad
 Taken from the PyPI package rapidocr 3.10.1 and converted with tools/build_hanja_ocr_model.py
 (half-precision weights, 32-bit arithmetic, top 3 candidates as output).
 
+ppocrv6_small_jokbo_top3_f32.onnx
+Modified version of the model above (Apache-2.0). Trained further in this project on synthetic
+vertical Hanja columns drawn with SIL Open Font License fonts, then blended with the original
+weights (30% trained, 70% original). See tools/hanja_training/README.md. No genealogy photos
+were used for training.
+
 korean_top3_f32.onnx, korean_characters.txt
 PaddleOCR korean_PP-OCRv5_mobile_rec, Apache-2.0
 Taken from https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx and

@@ -128,6 +128,24 @@ class OcrService {
             if (glyph != null) reading = await recognizer!.read(glyph, vertical: false);
           }
           if (reading != null) (columnReadings[j] ??= []).add(reading.choices);
+          // 이름 아래 작은 글이 두 줄이면 한 줄로 읽을 때 엉킨다. 이름과 줄을 떼어 읽는다.
+          if (recognizer != null) {
+            final views = await compute(genealogyOcrNoteViews, columns[j]);
+            final parted = views == null ? null : await readNamedColumn(views,
+                (view, vertical) => recognizer.read(view, vertical: vertical));
+            if (parted != null) {
+              (columnReadings[j] ??= []).insert(0, parted.choices);
+              settledHeadings.add(j);
+              if (parted.guess != parted.heading &&
+                  !headingAlternatives.contains(parted.guess)) {
+                headingAlternatives.add(parted.guess);
+              }
+              if (parted.doubtful.isNotEmpty) {
+                rawColumns.add('[구획 ${i + 1} · 열 ${j + 1} 판독 확신 낮은 글자] ${parted.doubtful.join(' ')}');
+              }
+              return parted.text;
+            }
+          }
           // 바로 오른쪽 열이 이 열의 음을 작게 단 줄이면 자신 없는 글자를 음과 견준다.
           final printed = smallReadings[j - 1];
           if (reading != null && printed != null) {
@@ -137,7 +155,12 @@ class OcrService {
           if (korean != null && !layouts[j].heading &&
               (reading == null || !reading.reliable ||
                   await MixedColumn.hasMoreCells(columns[j], reading.text))) {
-            final mixed = await MixedColumn.read(columns[j], recognizer!, korean);
+            var mixed = await MixedColumn.read(columns[j],
+                await HanjaRecognizer.loadPlain() ?? recognizer!, korean);
+            if (mixed != null && mixed.koreanCells == 0) {
+              // 한글이 없는 열은 더 가르친 모델이 낫다.
+              mixed = await MixedColumn.read(columns[j], recognizer!, korean) ?? mixed;
+            }
             if (mixed != null) smallReadings[j] = mixed.text;
             final settled = reading?.reliable ?? false;
             // 웹의 Tesseract는 이런 열을 엉뚱한 한자로 채운다. ML Kit과는 견주어 보지
@@ -406,6 +429,60 @@ class OcrService {
           glyph.score < .8 ? '□' : glyph.text].join(),
       guess: text.substring(0, lead) + name.map((glyph) => glyph.text).join(),
       doubtful: [for (final glyph in name) if (glyph.score < .9 && glyph.text != '□') glyph.text],
+    );
+  }
+
+  /// 이름과 그 아래 작은 글을 따로 읽어 `子希仁 見上十三`처럼 잇는다. 작은 글은 오른쪽
+  /// 줄부터 읽는다. 표시와 글자 수가 맞지 않거나, 작은 글이 한글 독음이라 한자로
+  /// 읽히지 않으면 null이며 그때는 열 전체를 읽는 길을 쓴다.
+  static Future<({String text, String heading, String guess, List<String> doubtful,
+      List<List<String>> choices})?> readNamedColumn(GenealogyNoteViews views,
+      Future<HanjaReading?> Function(Uint8List view, bool vertical) read) async {
+    final marker = <HanjaGlyph>[];
+    for (final view in views.marker) {
+      final glyphs = (await read(view, false))?.glyphs;
+      if (glyphs == null || glyphs.length != 1) return null;
+      marker.add(glyphs.single);
+    }
+    final upright = views.glyphs > 1;
+    final head = await read(views.head, upright);
+    if (head == null || head.glyphs.length != views.glyphs) return null;
+    final name = [...head.glyphs];
+    if (marker.isEmpty) marker.add(name.removeAt(0));
+    final lead = marker.map((glyph) => glyph.text).join();
+    if (name.isEmpty || !RegExp(r'^(?:[系繼]子|[子女男婿壻])$').hasMatch(lead) ||
+        marker.any((glyph) => glyph.score < .8) ||
+        name.any((glyph) => !RegExp(r'^[一-鿿]$').hasMatch(glyph.text)) ||
+        name.where((glyph) => glyph.score < .8).length > 1) {
+      return null;
+    }
+    final notes = <HanjaGlyph>[];
+    var sure = false;
+    for (final view in views.notes) {
+      final reading = await read(view, true);
+      final glyphs = reading?.glyphs ?? const <HanjaGlyph>[];
+      if (glyphs.isEmpty) {
+        // 읽지 못한 줄이 있었다는 표시를 남긴다.
+        notes.add((text: '□', score: 0));
+        continue;
+      }
+      if (glyphs.where((glyph) => glyph.score >= .8).length > 1 &&
+          RegExp(r'^[一-鿿]+$').hasMatch(reading!.text)) {
+        sure = true;
+      }
+      notes.addAll(glyphs);
+    }
+    if (!sure) return null;
+    String cautious(List<HanjaGlyph> glyphs) =>
+        [for (final glyph in glyphs) glyph.score < .8 ? '□' : glyph.text].join();
+    final heading = lead + cautious(name);
+    return (
+      text: '$heading ${cautious(notes)}',
+      heading: heading,
+      guess: lead + name.map((glyph) => glyph.text).join(),
+      doubtful: [for (final glyph in [...name, ...notes])
+        if (glyph.score < .9 && glyph.text != '□') glyph.text],
+      choices: head.choices,
     );
   }
 
